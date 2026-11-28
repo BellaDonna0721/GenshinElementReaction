@@ -10,7 +10,7 @@ namespace GameConfig {
 
     // === 调试可视化开关 ===
     // 开发测试时设为 true 显示 A* 路径黄线 + 热力图，发布版本设为 false 关闭
-    inline constexpr bool DEBUG_PATH_VIS = false;
+    inline constexpr bool DEBUG_PATH_VIS = true;
 
     // === 路径网格参数 ===
     constexpr float PATH_CELL_SIZE = 25.0f;

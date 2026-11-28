@@ -20,9 +20,6 @@ namespace {
 
 // ===== Chase 路径跟随参数 =====
 constexpr float PATH_REPATH_CD   = 0.25f;  // 重算最小间隔（秒），节流避免贴墙每帧抖动
-constexpr float PATH_STUCK_TIME  = 0.4f;   // 持续被挡多久后开始判定卡死
-constexpr float PATH_STUCK_DIST  = 30.0f;  // 卡死窗口内净位移小于此值才算真卡死（px）
-constexpr float PATH_ESCAPE_TIME = 0.6f;  // 脱困态锁定方向的持续时长（秒）
 constexpr float PATH_LOOKAHEAD   = 80.0f;  // 前瞻距离：选该距离内最远的可达航点
 constexpr float PATH_ARRIVE_R    = 18.0f;  // 航点到达半径
 constexpr float PATH_TURN_RATE   = 8.0f;   // 转向平滑速率（/秒，指数插值）
@@ -271,8 +268,6 @@ void EnemyAISystem::decide_state_transition(StateMachineAI* sm, const EnemyAI* a
                 pf->repath_timer = 0.0f;   // 立即触发首次路径计算
                 pf->heading_x = dir_x;    // 航向先对齐玩家，避免从巡逻方向缓慢转过来
                 pf->heading_y = dir_y;
-                pf->escape_timer = 0.0f;  // 清理上一次追击的脱困/卡死残留
-                pf->stuck_timer  = 0.0f;
             }
             break;
         }
@@ -360,7 +355,7 @@ void EnemyAISystem::update_patrol_behavior(float dt, Transform* t, Velocity* v, 
 }
 
 // =====================================================================
-//  阶段2 · Chase 行为：A* 寻路追击 + 卡死脱困 + 平滑转向
+//  阶段2 · Chase 行为：A* 寻路追击 + 平滑转向
 //  只算速度，不改 state（无玩家 / 逃出警戒区的转换已在 decide_state_transition 处理）
 //  调用前提：玩家一定存在（pt 非空）
 // =====================================================================
@@ -368,63 +363,6 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
                                           PathFollowAI* pf, const Transform* pt,
                                           float dir_x, float dir_y,
                                           ObstacleContact* oc) {
-    // === 脱困态优先：卡死时锁定一个方向持续位移，必须先于正常寻路早退 ===
-    if (pf->escape_timer > 0.0f) {
-        pf->escape_timer -= dt;
-        v->vx = pf->escape_x;
-        v->vy = pf->escape_y;
-        pf->heading_x = pf->escape_x;  // 同步航向，脱困结束后平滑衔接
-        pf->heading_y = pf->escape_y;
-        pf->stuck_timer = 0.0f;
-        return;
-    }
-
-    // === 窗口式卡死检测 ===
-    if (oc->blocked) {
-        if (pf->stuck_timer <= 0.0f) {  // 刚进入被挡，记录窗口起点
-            pf->stuck_origin_x = t->x;
-            pf->stuck_origin_y = t->y;
-        }
-        pf->stuck_timer += dt;
-    } else {
-        pf->stuck_timer = 0.0f;
-    }
-
-    //与被挡起点距离
-    float net_dx = t->x - pf->stuck_origin_x;
-    float net_dy = t->y - pf->stuck_origin_y;
-    
-    bool stuck = oc->blocked &&
-                 pf->stuck_timer > PATH_STUCK_TIME &&
-                 (net_dx * net_dx + net_dy * net_dy) < PATH_STUCK_DIST * PATH_STUCK_DIST;
-
-    //卡死成立
-    if (stuck) {
-        float plen = std::sqrt(oc->block_push_x * oc->block_push_x +
-                               oc->block_push_y * oc->block_push_y);
-        if (plen > 0.001f) {
-            pf->escape_x = oc->block_push_x / plen;
-            pf->escape_y = oc->block_push_y / plen;
-        } else {
-            pf->escape_x = pf->heading_x;
-            pf->escape_y = pf->heading_y;
-        }
-        float el = std::sqrt(pf->escape_x * pf->escape_x + pf->escape_y * pf->escape_y);
-        if (el > 0.001f) { pf->escape_x /= el; pf->escape_y /= el; }
-        else             { pf->escape_x = 1.0f;  pf->escape_y = 0.0f; }
-
-        pf->escape_timer = PATH_ESCAPE_TIME;
-        pf->stuck_timer  = 0.0f;
-        pf->repath_timer = 0.0f;   // 脱困结束立即重算路径
-        oc->block_push_x = 0.0f;
-        oc->block_push_y = 0.0f;
-        v->vx = pf->escape_x;
-        v->vy = pf->escape_y;
-        pf->heading_x = pf->escape_x;
-        pf->heading_y = pf->escape_y;
-        return;
-    }
-
     // === A* 路径重算（节流到就定期重算，保证终点跟随玩家最新位置）===
     pf->repath_timer -= dt;
     if (pf->repath_timer <= 0.0f) {
