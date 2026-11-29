@@ -377,11 +377,25 @@ void ElementReactionSystem::update(World& world, float dt) {
             //          无对立藏元素 → 不与冻反应，附着为藏元素（同元素刷新）
             //   火/雷：藏冰优先与藏冰反应，余量再与冻反应；藏水/无藏直接与冻反应
             //   风：冻冰共存只扩散冰；冻水共存扩散冰(冻)+水
-            //   草：与冻共存不反应
             if (elem->frozen.is_frozen && elem->frozen.gauge > 0.0f) {
                 ElementStatus::AttachedSlot* hidden_hydro = elem->find_slot(ElementType::Hydro);
                 ElementStatus::AttachedSlot* hidden_cryo  = elem->find_slot(ElementType::Cryo);
                 float remaining = trigger_gauge;
+                // 单次命中内，同一 ReactionType 的剧变伤害只结算一次：
+                //   规律——一次命中只判定一次反应，因此即使先后消耗了藏冰与冻元素，
+                //   超导/冰扩散等同反应剧变伤害也只跳一次数字。
+                //   按 ReactionType 去重：藏水→SwirlHydro 与 冻→SwirlCryo 是不同反应，各自仍会结算。
+                uint16_t transformative_once_mask = 0;
+                auto push_transformative_once = [&](ReactionType rt) {
+                    int idx = static_cast<int>(rt);
+                    if (idx <= 0 || idx >= 16) return;
+
+                    // 已结算过，直接返回
+                    if (transformative_once_mask & (1u << idx)) return;
+                    // 标记已结算
+                    transformative_once_mask |= (1u << idx);
+                    push_transformative_damage(dmg_queue, e, rt, elemental_mastery);
+                };
 
                 if (pending_T == ElementType::Hydro || pending_T == ElementType::Cryo) {
                     // 水/冰打冻结目标：
@@ -430,8 +444,8 @@ void ElementReactionSystem::update(World& world, float dt) {
                                 elem->mark_reaction(rule->result);
                                 float mult = get_amplifying_multiplier(rule->result);
                                 if (mult > 0.0f) { damage_mult = mult; damage_reaction = rule->result; }
-                                // 剧变反应（雷打冰→超导）额外伤害
-                                push_transformative_damage(dmg_queue, e, rule->result, elemental_mastery);
+                                // 剧变反应（雷打冰→超导）额外伤害（同反应一帧只结算一次）
+                                push_transformative_once(rule->result);
                             }
                         }
                     }
@@ -448,8 +462,8 @@ void ElementReactionSystem::update(World& world, float dt) {
                                 elem->mark_reaction(rule->result);
                                 float mult = get_amplifying_multiplier(rule->result);
                                 if (mult > 0.0f) { damage_mult = mult; damage_reaction = rule->result; }
-                                // 剧变反应（雷打冻→超导）额外伤害
-                                push_transformative_damage(dmg_queue, e, rule->result, elemental_mastery);
+                                // 剧变反应（雷打冻→超导）额外伤害（同反应一帧只结算一次）
+                                push_transformative_once(rule->result);
                                 if (elem->frozen.gauge <= 0.0f) {
                                     elem->frozen.gauge = 0.0f;
                                     elem->frozen.initial_gauge = 0.0f;
@@ -459,9 +473,12 @@ void ElementReactionSystem::update(World& world, float dt) {
                         }
                     }
                 } else if (pending_T == ElementType::Anemo) {
-                    // 风扩散：优先扩散藏元素，再扩散冻元素（原神原版优先级）
-                    // 扩散消耗目标元素量（按规则表比例），风不残留
-                    // 注：风自身不被扣除（consumes_trigger=false），因此可同时扩散藏元素+冻元素
+                    // 风扩散（规律二 + 规律四）：
+                    //   风优先反应藏元素，再反应冻元素
+                    //  先反应藏元素时，不足的量由冻元素补充——即风在藏/冻之间
+                    //     按消耗比（风:目标 = 2:1，cost = target_cost_per_trigger = 0.5）分摊：
+                    //     consume_trigger = consume_target / cost，扣减 remaining 后余量再扩散冻元素。
+                    //   风自身不可附着，最终不残留（remaining 末尾置 0）。
 
                     // 1. 先扩散藏元素（藏水或藏冰）
                     ElementStatus::AttachedSlot* hidden = hidden_hydro ? hidden_hydro : hidden_cryo;
@@ -470,12 +487,14 @@ void ElementReactionSystem::update(World& world, float dt) {
                         if (rule) {
                             float cost = rule->target_cost_per_trigger;
                             float consume_target = std::min(hidden->gauge, remaining * cost);
-                            if (consume_target > 0.0f) {
+                            float consume_trigger = (cost > 0.0f) ? consume_target / cost : 0.0f;
+                            if (consume_trigger > 0.0f) {
                                 hidden->gauge -= consume_target;
                                 if (hidden->gauge <= 0.0f) hidden->clear();
+                                remaining -= consume_trigger;  
                                 elem->mark_reaction(rule->result);
-                                // 扩散剧变伤害
-                                push_transformative_damage(dmg_queue, e, rule->result, elemental_mastery);
+                                // 扩散剧变伤害（同反应一帧只结算一次：如藏冰与冻同为冰扩散只跳一次）
+                                push_transformative_once(rule->result);
                             }
                         }
                     }
@@ -489,8 +508,8 @@ void ElementReactionSystem::update(World& world, float dt) {
                             if (consume_target > 0.0f) {
                                 elem->frozen.gauge -= consume_target;
                                 elem->mark_reaction(ReactionType::SwirlCryo);
-                                // 扩散剧变伤害
-                                push_transformative_damage(dmg_queue, e, ReactionType::SwirlCryo, elemental_mastery);
+                                // 扩散剧变伤害（同反应一帧只结算一次：如藏冰与冻同为冰扩散只跳一次）
+                                push_transformative_once(ReactionType::SwirlCryo);
                                 if (elem->frozen.gauge <= 0.0f) {
                                     elem->frozen.gauge = 0.0f;
                                     elem->frozen.initial_gauge = 0.0f;
