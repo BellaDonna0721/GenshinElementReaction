@@ -21,7 +21,7 @@ namespace {
 // ===== Chase 路径跟随参数 =====
 constexpr float PATH_REPATH_CD   = 0.25f;  // 重算最小间隔（秒），节流避免贴墙每帧抖动
 constexpr float PATH_LOOKAHEAD   = 80.0f;  // 前瞻距离：选该距离内最远的可达航点
-constexpr float PATH_ARRIVE_R    = 18.0f;  // 航点到达半径
+constexpr float PATH_ARRIVE_R    = 18.0f;  // 航点到达半径，小于该半径时认为到达航点
 constexpr float PATH_TURN_RATE   = 8.0f;   // 转向平滑速率（/秒，指数插值）
 constexpr float PATH_PUSH_BASE   = 1.2f;   // 正常贴墙时推开方向揉进转向的权重（轻量滑动）
 
@@ -31,9 +31,12 @@ constexpr float PATROL_WALL_AVOID_DIST = 120.0f;
 // 巡逻选点：候选点被 leash 拒绝时的最大重试次数（受控重试，避免重算风暴）
 constexpr int PATROL_PICK_TRIES = 8;
 
-// 从 io_index 开始推进已到达航点，并在 lookahead 内选最远的、从当前位置可达的航点。
-// 可达判定用 segment_walkable（世界坐标采样），即使 Boss 本体压在膨胀格上也能正确取点。
-// 返回 false 表示路径已走完（调用方应直奔玩家）。io_index 会被推进到首个未到达航点。
+// 函数功能：从 io_index 开始推进已到达航点，在前瞻距离内选取从当前位置可达的最远航点作为转向目标
+// 参数：pf — 路径跟随 AI 组件，内含 cell 坐标航点序列；
+//      self_x/self_y — 实体当前世界坐标；
+//      io_index — 输入为起始航点索引，输出被推进为首个未到达航点；
+//      out_x/out_y — 输出选中的转向目标世界坐标
+// 返回值：找到转向目标返回 true；路径已走完（无剩余航点）返回 false
 bool pick_steer_target(const PathFollowAI& pf, float self_x, float self_y,
                        int& io_index, float& out_x, float& out_y) {
     const auto& path = pf.path;
@@ -393,9 +396,16 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
     if (pick_steer_target(*pf, t->x, t->y, pf->path_index, tx, ty)) {
         float dx = tx - t->x, dy = ty - t->y;
         float d = std::sqrt(dx * dx + dy * dy);
-        if (d > 0.001f) { desired_x = dx / d; desired_y = dy / d; }
-        else            { desired_x = dir_x;  desired_y = dir_y; }
-    } else {
+        if (d > 0.001f) { 
+            desired_x = dx / d; 
+            desired_y = dy / d; 
+        }
+        else{ 
+            desired_x = dir_x;  
+            desired_y = dir_y; 
+        }
+    } 
+    else {
         desired_x = dir_x;  // 路径走完 / 无路径 → 直奔玩家
         desired_y = dir_y;
     }
@@ -412,7 +422,10 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
         oc->block_push_y = 0.0f;
     }
     float dl = std::sqrt(desired_x * desired_x + desired_y * desired_y);
-    if (dl > 0.001f) { desired_x /= dl; desired_y /= dl; }
+    if (dl > 0.001f) { 
+        desired_x /= dl; 
+        desired_y /= dl; 
+    }
 
     // === 平滑航向（帧率无关指数插值）→ 写速度 ===
     float blend = 1.0f - std::exp(-PATH_TURN_RATE * dt);

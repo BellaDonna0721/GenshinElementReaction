@@ -4,9 +4,11 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <queue>
 
 // =====================================================================
-//  PathFinder —— A* 路径规划（独立于 ECS，按需调用）
+//  PathFinder —— A* 路径规划
 //
 //  核心设计：
 //    · 几何膨胀建网格：cell 中心到任一墙体 AABB 的距离 < PATH_AGENT_CLEARANCE
@@ -17,8 +19,6 @@
 //      简化在膨胀后的网格上做，拉直后的线段仍满足净空约束。
 //    · 起点/终点若落在不可通行格，取周围 8 邻域欧式最近的可通行格，
 //      避免重算时航点指到身后造成前进-回拉抖动。
-//
-//  不继承 System：不参与每帧调度，只在需要时被调用。
 // =====================================================================
 
 namespace PathFinder {
@@ -45,10 +45,15 @@ inline float cell_center(int c) {
     return c * GameConfig::PATH_CELL_SIZE + GameConfig::PATH_CELL_SIZE * 0.5f;
 }
 
-// 世界坐标线段是否全程落在可通行格上（按半 cell 步长采样）。
-// allow_blocked_start=true 时，允许线段起点本身落在膨胀格（实体贴墙卡住时这是常态）——
-//   仅跳过起点附近的连续不可走采样，一旦进入可走区即要求后续全程可走。
-//   这样既能从卡住位置找到可达格，又不会选到墙对面（中间会被墙挡住）。
+// 线段连线是否全程落在可通行格上（按半 cell 步长采样）。
+// allow_blocked_start=true 时，允许线段起点本身落在膨胀格
+// 参数：
+//   x0, y0             — 输入：线段起点世界坐标（通常是实体当前位置，可能落在膨胀格内）。
+//   x1, y1             — 输入：线段终点世界坐标（通常是候选 cell 的中心）。
+//   allow_blocked_start — 输入：是否容忍起点附近连续不可走。
+//                          true = 跳过起点侧的连续阻挡采样，进入可走区后才开始严格校验
+//                          false（默认）= 起点就必须可走，全程严格校验。
+// 返回：线段从进入可走区起全程可走返回 true；全程没进入过可走区或中途被挡返回 false。
 inline bool segment_walkable(float x0, float y0, float x1, float y1,
                              bool allow_blocked_start = false) {
     const float step = GameConfig::PATH_CELL_SIZE * 0.5f;
@@ -123,30 +128,58 @@ inline void build_grid(const std::vector<WallDef>& walls,
 
 // 从世界坐标 (px,py) 出发，在 (cx,cy) 周围找最近的、可达的可通行 cell。
 // 可达 = 从 (px,py) 到该 cell 中心的线段可走（allow_blocked_start：容忍 px,py 自身在膨胀格）。
-// 关键：只按距离选最近格会选到墙对面的格，导致首航点指向墙里、实体反复撞墙卡死；
-//      加线段可达约束后起点一定是实体当前能直接走到的位置。
+// 参数：
+//   px, py      — 输入：实体当前世界坐标。
+//   cx, cy      — 输入/输出：传入为 (px,py) 所在的原始 cell；返回时被改写为找到的最近可达 cell。
+//   max_radius  — 输入：搜索半径（单位：格），从 r=0 向外逐层环形扫描 (cx,cy) 的候选 cell；
+//                 找到首个含可达格的环即返回该环内欧式最近者（外层环不可能更近），
+//                 默认 8（≈200px），因为 clearance(36) > cell(25) 时膨胀带可厚达 2 格，
+//                 凹角处 1 格邻域可能全被覆盖，必须扩大半径才能找到可走格。
+// 返回：找到可达 cell 返回 true（结果写入 cx,cy）；邻域内无任何可达 cell 返回 false。
 inline bool find_reachable_cell(float px, float py, int& cx, int& cy, int max_radius = 8) {
     const int W = GameConfig::PATH_GRID_W;
     const int H = GameConfig::PATH_GRID_H;
 
+    // 从内向外按环扫描：(px,py) 在中心格内，到第 r 环最近 cell 中心的
+    // 欧式距离随 r 单调不减，故首个出现可达格的环里取欧式最近者即为全局最近，
+    // 外层环无需再扫。单环内仍要全量取最小（不能命中即返回），保证“最近”语义。
+
+    // 候选格是否可达：可走 + 从 (px,py) 线段可达；命中则按欧式距离更新本环最优。
     int best_cx = -1, best_cy = -1;
     float best_d2 = 1e18f;
-    for (int dy = -max_radius; dy <= max_radius; dy++) {
-        for (int dx = -max_radius; dx <= max_radius; dx++) {
-            int nx = cx + dx, ny = cy + dy;
-            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-            if (!grid[ny][nx]) continue;
-            if (!segment_walkable(px, py, cell_center(nx), cell_center(ny), true)) continue;
-            float ddx = px - cell_center(nx);
-            float ddy = py - cell_center(ny);
-            float d2 = ddx * ddx + ddy * ddy;
-            if (d2 < best_d2) { best_d2 = d2; best_cx = nx; best_cy = ny; }
+    auto try_cell = [&](int dx, int dy) {
+        int nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
+        if (!grid[ny][nx]) return;
+        if (!segment_walkable(px, py, cell_center(nx), cell_center(ny), true)) return;
+        float ddx = px - cell_center(nx);
+        float ddy = py - cell_center(ny);
+        float d2 = ddx * ddx + ddy * ddy;
+        if (d2 < best_d2) { best_d2 = d2; best_cx = nx; best_cy = ny; }
+    };
+
+    // r=0：原格子本身
+    try_cell(0, 0);
+    if (best_cx >= 0) { cx = best_cx; cy = best_cy; return true; }
+
+    // r=1..max_radius：逐环扫描，找到首个含可达格的环即返回
+    for (int r = 1; r <= max_radius; r++) {
+        best_cx = -1; best_cy = -1; best_d2 = 1e18f;
+
+        // 上下边（含角）
+        for (int dx = -r; dx <= r; dx++) {
+            try_cell(dx, -r);
+            try_cell(dx, r);
         }
+        // 左右边（不含角，避免与上下边重复）
+        for (int dy = -r + 1; dy <= r - 1; dy++) {
+            try_cell(-r, dy);
+            try_cell(r, dy);
+        }
+
+        if (best_cx >= 0) { cx = best_cx; cy = best_cy; return true; }
     }
-    if (best_cx < 0) return false;
-    cx = best_cx;
-    cy = best_cy;
-    return true;
+    return false;
 }
 
 // === Bresenham 视线检测（检查 walkability）===
@@ -162,8 +195,14 @@ inline bool has_line_of_sight(int x0, int y0, int x1, int y1) {
         if (!grid[cy][cx]) return false;
         if (cx == x1 && cy == y1) return true;
         int e2 = 2 * err;
-        if (e2 > -dy) { err -= dy; cx += sx; }
-        if (e2 <  dx) { err += dx; cy += sy; }
+        if (e2 > -dy) { 
+            err -= dy; 
+            cx += sx; 
+        }
+        if (e2 <  dx) { 
+            err += dx; 
+            cy += sy; 
+        }
     }
 }
 
@@ -194,34 +233,49 @@ inline bool find_path(float sx, float sy, float ex, float ey,
     g[scy * W + scx] = 0.0f;
 
     // open set：min-heap，(f_score, index)
-    std::vector<std::pair<float, int>> open;
-    open.reserve(256);
+    // index 为格子索引；f 越小优先级越高（A* 取 f 最小的节点扩展）。
     int ddx = std::abs(ecx - scx), ddy = std::abs(ecy - scy);
-    float h0 = std::max(ddx, ddy) + (1.41421356f - 1.0f) * std::min(ddx, ddy);
-    open.push_back({h0, scy * W + scx});
-    std::push_heap(open.begin(), open.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
 
+    //斜着走代价：sqrt2 * min(ddx, ddy)；剩余直走代价：max(ddx, ddy) - min(ddx, ddy)
+    //再相加
+    float h0 = std::max(ddx, ddy) + (std::numbers::sqrt2_v<float> - 1.0f) * std::min(ddx, ddy);
+    auto cmp = [](const std::pair<float, int>& a, const std::pair<float, int>& b) {
+        return a.first > b.first;
+    };
+    //最小堆
+    std::priority_queue<std::pair<float, int>,
+                        std::vector<std::pair<float, int>>,
+                        decltype(cmp)> open(cmp);
+    open.push({h0, scy * W + scx});
+
+    // 已访问格子
     std::vector<bool> closed(N, false);
 
     // 8 方向
+    // 0: 上 1: 右 2: 下 3: 左 4: 右下 5: 左下 6: 右上 7: 左上
     const int dx[8]   = { 0, 1, 0, -1,  1, -1,  1, -1};
     const int dy[8]   = {-1, 0, 1,  0,  1,  1, -1, -1};
-    const float cost[8] = {1.0f, 1.0f, 1.0f, 1.0f, 1.41421356f, 1.41421356f, 1.41421356f, 1.41421356f};
+    const float cost[8] = {1.0f, 1.0f, 1.0f, 1.0f, std::numbers::sqrt2_v<float>, std::numbers::sqrt2_v<float>, std::numbers::sqrt2_v<float>, std::numbers::sqrt2_v<float>};
 
     bool found = false;
     while (!open.empty()) {
-        std::pop_heap(open.begin(), open.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-        auto [f_u, u] = open.back();
-        open.pop_back();
+        float f_u = open.top().first;
+        int   u   = open.top().second;
+        open.pop();
 
         if (closed[u]) continue;
         closed[u] = true;
 
         int ux = u % W, uy = u / W;
-        if (ux == ecx && uy == ecy) { found = true; break; }
+        if (ux == ecx && uy == ecy) { 
+            found = true; 
+            break; 
+        }
 
         float g_u = g[u];
         for (int d = 0; d < 8; d++) {
+            //ux、uy为当前取出格子的坐标索引
+            //vx、vy为下一个格子的坐标索引（8个邻居）
             int vx = ux + dx[d], vy = uy + dy[d];
             if (vx < 0 || vy < 0 || vx >= W || vy >= H) continue;
             if (!grid[vy][vx]) continue;
@@ -239,9 +293,8 @@ inline bool find_path(float sx, float sy, float ex, float ey,
                 g[v] = tentative;
                 parent[v] = static_cast<short>(u);
                 int ndx = std::abs(ecx - vx), ndy = std::abs(ecy - vy);
-                float h = std::max(ndx, ndy) + (1.41421356f - 1.0f) * std::min(ndx, ndy);
-                open.push_back({tentative + h, v});
-                std::push_heap(open.begin(), open.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                float h = std::max(ndx, ndy) + (std::numbers::sqrt2_v<float> - 1.0f) * std::min(ndx, ndy);
+                open.push({tentative + h, v});
             }
         }
     }
@@ -269,9 +322,7 @@ inline bool find_path(float sx, float sy, float ex, float ey,
         int j = i + 1;
         while (j + 1 < static_cast<int>(path_rev.size()) &&
                has_line_of_sight(path_rev[i].first, path_rev[i].second,
-                                 path_rev[j + 1].first, path_rev[j + 1].second) &&
-               (path_rev[j].first - path_rev[i].first) * (path_rev[j + 1].second - path_rev[j].second) ==
-               (path_rev[j].second - path_rev[i].second) * (path_rev[j + 1].first - path_rev[j].first)) {
+                                 path_rev[j + 1].first, path_rev[j + 1].second)) {
             j++;
         }
         simplified.push_back(path_rev[j]);
