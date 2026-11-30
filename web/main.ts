@@ -1,5 +1,6 @@
 import {
   InputState, ElementType, HealthBarInfo, DamageNumber, WallRenderInfo, HitFx,
+  RenderCommand, REACTION_NAMES,
 } from './types.js';
 import { Renderer } from './render.js';
 
@@ -69,6 +70,19 @@ let running: boolean = false;
 type Scene = 'menu' | 'help' | 'training' | 'playing';
 let currentScene: Scene = 'menu';
 let wasmInited: boolean = false;  // wasm 是否已初始化
+
+// ===== 训练模式：元素反应记录 =====
+// 从进入训练模式开始累计的游戏时间（秒），用于给每条反应打时间戳（精确到 0.01s）
+let trainingElapsed: number = 0;
+// 反应记录：{ 发生时间(秒), 反应类型ID }，按发生顺序追加
+interface ReactionLogEntry { time: number; reactionId: number; }
+let reactionLog: ReactionLogEntry[] = [];
+// 单条记录上限（防止长时间训练导致 DOM 无限增长），超出丢弃最旧的
+const MAX_REACTION_LOG = 500;
+// 面板 DOM 引用
+let reactionLogEl: HTMLElement | null = null;
+let reactionLogListEl: HTMLElement | null = null;
+let reactionLogTimerEl: HTMLElement | null = null;
 
 const input: InputState = {
   moveUp: false,
@@ -347,6 +361,91 @@ function readCostmap(): Float32Array | null {
   return f32;
 }
 
+// ===== 训练模式：元素反应记录 =====
+
+// 函数功能：扫描本帧渲染命令，把所有新触发的元素反应按当前累计时间记入日志
+// 参数：commands —— 本帧所有渲染命令（敌人命令的 reaction_mask 携带本帧反应脉冲）
+// 返回值：无
+function collectReactions(commands: RenderCommand[]): void {
+  for (const c of commands) {
+    // 反应位掩码：低 8 位 + 高 8 位拼成 uint16，bit i = ReactionType#i 本帧发生
+    const mask = (c.reaction_mask_lo & 0xFF) | ((c.reaction_mask_hi & 0xFF) << 8);
+    if (mask === 0) continue;
+    for (let i = 1; i <= 15; i++) {
+      if ((mask & (1 << i)) !== 0) {
+        // 仅记录有名称的反应（REACTION_NAMES 已定义 1~13）
+        if (REACTION_NAMES[i]) {
+          reactionLog.push({ time: trainingElapsed, reactionId: i });
+        }
+      }
+    }
+  }
+}
+
+// 函数功能：把日志中的新增条目追加到面板 DOM，更新计时器，仅在有新内容且用户停留在底部时自动跟随到底
+// 参数：无
+// 返回值：无
+function flushReactionLogDOM(): void {
+  const list = reactionLogListEl;
+  if (!list) return;
+
+  // 追加前判断用户是否停留在底部附近（用于决定是否自动跟随新内容）
+  const wasAtBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+
+  // 以 DOM 现有子节点数为已渲染基准，仅追加尾部新增条目（避免每帧重建）
+  let appended = 0;
+  while (list.childElementCount < reactionLog.length) {
+    const entry = reactionLog[list.childElementCount];
+    const name = REACTION_NAMES[entry.reactionId] || '';
+    const div = document.createElement('div');
+    div.className = 'reaction-log-item';
+    div.innerHTML = `<span class="rt-time">[${entry.time.toFixed(2)}s]</span> <span class="rt-name">${name}</span>`;
+    list.appendChild(div);
+    appended++;
+  }
+
+  // 超过上限：丢弃最旧的记录（数组 + DOM 同步移除头部）
+  while (reactionLog.length > MAX_REACTION_LOG) {
+    reactionLog.shift();
+    if (list.firstElementChild) list.removeChild(list.firstElementChild);
+  }
+
+  // 更新头部计时器
+  if (reactionLogTimerEl) {
+    reactionLogTimerEl.textContent = trainingElapsed.toFixed(2) + 's';
+  }
+
+  // 仅当本帧有新记录追加、且用户追加前已停留在底部附近时才自动跟随；
+  // 空闲帧绝不触碰 scrollTop，避免与用户滚轮上滑竞争导致“拖不上去”
+  if (appended > 0 && wasAtBottom) {
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+// 函数功能：清空反应记录并把计时器归零（进入训练模式 / 重置场景时调用）
+// 参数：无
+// 返回值：无
+function resetReactionLog(): void {
+  reactionLog.length = 0;
+  trainingElapsed = 0;
+  if (reactionLogListEl) reactionLogListEl.innerHTML = '';
+  if (reactionLogTimerEl) reactionLogTimerEl.textContent = '0.00s';
+}
+
+// 函数功能：显示反应记录面板
+// 参数：无
+// 返回值：无
+function showReactionLog(): void {
+  reactionLogEl?.classList.add('active');
+}
+
+// 函数功能：隐藏反应记录面板
+// 参数：无
+// 返回值：无
+function hideReactionLog(): void {
+  reactionLogEl?.classList.remove('active');
+}
+
 function gameLoop(timestamp: number): void {
   if (!running) return;
   if (currentScene !== 'training' && currentScene !== 'playing') return;
@@ -360,11 +459,19 @@ function gameLoop(timestamp: number): void {
   // 获取玩家血量比例（0~100）
   const playerHpRatio = wasmModule._wasm_get_player_hp_ratio() / 100;
 
+  const commands = readRenderCommands();
   renderer.draw(
-    readRenderCommands(), readHealthBars(), readDamageNumbers(),
+    commands, readHealthBars(), readDamageNumbers(),
     readWalls(), readHitFx(), playerHpRatio, dt,
     readBossPath(), readCostmap(),
   );
+
+  // 训练模式：累计计时 + 采集本帧发生的元素反应并刷新记录面板
+  if (currentScene === 'training') {
+    trainingElapsed += dt;
+    collectReactions(commands);
+    flushReactionLogDOM();
+  }
 
   // 关卡模式：检查游戏阶段
   if (currentScene === 'playing') {
@@ -399,6 +506,9 @@ function showScreen(scene: Scene): void {
 // 进入训练模式：懒初始化 wasm，启动游戏循环
 async function enterTraining(): Promise<void> {
   showScreen('training');
+  // 进入训练模式即开始计时 + 清空旧记录 + 显示面板
+  resetReactionLog();
+  showReactionLog();
 
   if (!wasmInited) {
     // @ts-ignore
@@ -439,6 +549,8 @@ async function loadLevels(): Promise<void> {
 // 开始游戏：关卡模式
 async function enterGame(): Promise<void> {
   showScreen('playing');
+  // 反应记录面板仅训练模式显示，关卡模式隐藏
+  hideReactionLog();
 
   if (!wasmInited) {
     // @ts-ignore
@@ -462,6 +574,7 @@ async function enterGame(): Promise<void> {
 // 退出到主菜单
 function exitToMenu(): void {
   running = false;
+  hideReactionLog();
   showScreen('menu');
 }
 
@@ -539,6 +652,11 @@ async function init(): Promise<void> {
   canvas.height = 700;
   renderer = new Renderer(canvas);
 
+  // 训练模式反应记录面板 DOM 引用
+  reactionLogEl = document.getElementById('reactionLog');
+  reactionLogListEl = document.getElementById('reactionLogList');
+  reactionLogTimerEl = document.getElementById('reactionLogTimer');
+
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup',   onKeyUp);
   canvas.addEventListener('mousemove', onMouseMove);
@@ -572,6 +690,7 @@ async function init(): Promise<void> {
       wasmModule._wasm_start_game();  // 关卡模式：重开
     } else {
       wasmModule._wasm_reset();       // 训练模式：重置
+      resetReactionLog();             // 重置场景 → 重新开始计时 + 清空记录
     }
     renderer.setCurrentElement(ElementType.Pyro);
   });

@@ -123,6 +123,64 @@
       align-items: center;
     }
 
+    /* 画布包裹层：让反应记录面板以画布为定位基准（右上角） */
+    .game-canvas-wrap {
+      position: relative;
+      display: inline-block;
+    }
+
+    /* ===== 训练模式：元素反应记录面板（固定大小，右上角，滚轮滚动） ===== */
+    .reaction-log {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 230px;
+      height: 260px;
+      background: rgba(15, 15, 30, 0.92);
+      border: 1px solid #445;
+      border-radius: 6px;
+      display: none;               /* 默认隐藏，.active 时显示 */
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 10;
+      font-size: 12px;
+      color: #ccc;
+    }
+    .reaction-log.active { display: flex; }
+    .reaction-log-header {
+      padding: 6px 10px;
+      color: #e0c080;
+      border-bottom: 1px solid #333;
+      font-size: 12px;
+      letter-spacing: 1px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .reaction-log-timer {
+      color: #88ccff;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    .reaction-log-list {
+      flex: 1;
+      overflow-y: auto;            /* 原生滚轮滚动 */
+      padding: 4px 8px;
+      font-family: monospace;
+      line-height: 1.6;
+    }
+    .reaction-log-list::-webkit-scrollbar { width: 6px; }
+    .reaction-log-list::-webkit-scrollbar-thumb {
+      background: #555;
+      border-radius: 3px;
+    }
+    .reaction-log-item {
+      white-space: nowrap;
+    }
+    .reaction-log-item .rt-time { color: #88ccff; }
+    .reaction-log-item .rt-name { color: #ffdd66; }
+
     /* ===== 全屏遮罩 ===== */
     .overlay {
       display: none;
@@ -248,7 +306,17 @@
 
   <!-- ===== 游戏场景（训练模式 / 关卡模式） ===== -->
   <div id="gameScreen" class="screen">
-    <canvas id="gameCanvas" width="1000" height="700"></canvas>
+    <div class="game-canvas-wrap">
+      <canvas id="gameCanvas" width="1000" height="700"></canvas>
+      <!-- 训练模式专用：元素反应记录面板（右上角，固定大小，滚轮滚动） -->
+      <div id="reactionLog" class="reaction-log">
+        <div class="reaction-log-header">
+          <span>元素反应记录</span>
+          <span id="reactionLogTimer" class="reaction-log-timer">0.00s</span>
+        </div>
+        <div id="reactionLogList" class="reaction-log-list"></div>
+      </div>
+    </div>
     <div class="game-controls">
       <button class="btn" id="btnReset">重置</button>
       <button class="btn" id="btnBackMenu">返回主菜单</button>
