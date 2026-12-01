@@ -15,12 +15,14 @@
 #include "../components/PathFollowAI.h"
 #include "../components/ObstacleContact.h"
 #include "../components/AttackCooldown.h"
+#include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
 
 // ========== 玩家工厂（标准配置，目前没有多种玩家变体） ==========
 
 Entity spawn_player(World& world, float x, float y) {
     Entity e = world.create_entity();
+    GameState* gs = world.get_component<GameState>(0);
 
     // 1. 位置
     Transform tform;
@@ -32,7 +34,7 @@ Entity spawn_player(World& world, float x, float y) {
     Velocity vel;
     vel.vx    = 0.0f;
     vel.vy    = 0.0f;
-    vel.speed = 200.0f;
+    vel.speed = gs ? gs->base.move_speed : 200.0f;
     world.add_component<Velocity>(e, vel);
 
     // 3. 元素状态（玩家初始身上无附着元素）
@@ -43,9 +45,17 @@ Entity spawn_player(World& world, float x, float y) {
     ElementICDStatus icd;
     world.add_component<ElementICDStatus>(e, icd);
 
-    // 玩家初始射击元素默认 Pyro（存放在 GameState 单例组件）
-    GameState* gs = world.get_component<GameState>(0);
-    if (gs) gs->player_current_element = ElementType::Pyro;
+    // 玩家运行时战斗属性（当前生效值）：从只读配置 base 初始化出厂值。
+    // 后续 buff 直接改写这些字段；死亡重开时 reset 再从 base 写回。
+    PlayerStats ps;
+    if (gs) {
+        ps.current_element   = gs->base.start_element;
+        ps.elemental_mastery = gs->base.elemental_mastery;
+        ps.shield_max        = gs->base.shield_max;
+        ps.atk_dmg_mult      = gs->base.atk_dmg_mult;
+        ps.elem_dmg_mult     = gs->base.elem_dmg_mult;
+    }
+    world.add_component<PlayerStats>(e, ps);
 
     // 4. 朝向（初始朝右，InputSystem 每帧跟随鼠标覆盖）
     FacingDirection face;
@@ -74,14 +84,14 @@ Entity spawn_player(World& world, float x, float y) {
 
     // 8. 血量（预留：当前没有系统对玩家造成伤害，组件就位便于未来扩展）
     Health hp;
-    hp.max_hp     = 100.0f;
-    hp.current_hp = 100.0f;
+    hp.max_hp     = gs ? gs->base.max_hp : 100.0f;
+    hp.current_hp = hp.max_hp;
     world.add_component<Health>(e, hp);
 
     // 9. 射击冷却（取代 InputSystem::m_fire_cooldown 违规成员变量）
-    //    duration 基础值 0.5s；InputSystem 触发时按攻击速度 buff 动态乘以 atk_speed_mult
+    //    duration 从 base 初始化；AttackSpeedUp 增益会累乘改小它，射击时直接 remaining=duration。
     AttackCooldown fire_cd;
-    fire_cd.duration  = 0.5f;
+    fire_cd.duration  = gs ? gs->base.attack_cooldown : 0.5f;
     fire_cd.remaining = 0.0f;  // 初始就绪
     world.add_component<AttackCooldown>(e, fire_cd);
 

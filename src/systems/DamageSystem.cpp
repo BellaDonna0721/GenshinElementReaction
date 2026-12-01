@@ -5,6 +5,7 @@
 #include "../components/EnemyAI.h"
 #include "../components/ElementStatus.h"
 #include "../components/AttackCooldown.h"
+#include "../components/PlayerStats.h"
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/DamageNumberQueue.h"
 #include "../components/singletonComponents/HitEventQueue.h"
@@ -49,6 +50,7 @@ void DamageSystem::update(World& world, float dt) {
         auto* id = world.get_component<IdentityTag>(e);
         if (id && id->identity_type == Identity::Player) { player = e; break; }
     }
+    PlayerStats* player_ps = (player != INVALID_ENTITY) ? world.get_component<PlayerStats>(player) : nullptr;
     if (hit_queue && player != INVALID_ENTITY) {
         Health* php = world.get_component<Health>(player);
         if (php && php->invincible_timer <= 0.0f) {
@@ -96,8 +98,8 @@ void DamageSystem::update(World& world, float dt) {
         }
 
         // 护盾优先抵挡（玩家）
-        if (id && id->identity_type == Identity::Player && gs && gs->shield_count > 0) {
-            gs->shield_count--;
+        if (id && id->identity_type == Identity::Player && player_ps && player_ps->shield_count > 0) {
+            player_ps->shield_count--;
             // 产生飘字提示护盾抵挡
             if (num_queue) {
                 Transform* t = world.get_component<Transform>(ev.target);

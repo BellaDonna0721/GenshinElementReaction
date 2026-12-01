@@ -10,7 +10,8 @@
 //    · 游戏流程阶段（Playing / LevelComplete / GameOver）
 //    · 当前关卡编号、累计分数
 //    · 波次进度（wave_index / wave_timer / wave_spawned / all_waves_done）—— 关卡状态唯一真源
-//    · 玩家战斗状态（当前射击元素 player_current_element / 元素精通 / 护盾）
+//    · 玩家基础属性配置 base（只读，spawn 初始化 / reset 恢复的单一真相源）
+//      （玩家运行时战斗属性已迁移到玩家实体的 PlayerStats 组件）
 //    · 已选增益列表（每关通关后追加，死亡后清零）
 //    · 本关候选增益（LevelComplete 时由 LevelSystem 填入，等待 TS 选择）
 //
@@ -28,13 +29,12 @@ enum class BuffType : uint8_t {
     AttackUp        = 0,  // 攻击力 +20%
     AttackSpeedUp   = 1,  // 攻速 +15%（冷却 -15%）
     MoveSpeedUp     = 2,  // 移速 +15%
-    MaxHpUp         = 3,  // 血量上限 +30 并回满
+    MaxHpUp         = 3,  // 血量上限 +30
     Heal            = 4,  // 立即回复 50% 血量
     ElementDamageUp = 5,  // 元素反应伤害 +25%
-    BulletDamageUp  = 6,  // 子弹直射伤害 +5
-    Shield          = 7,  // 护盾层数上限 +1
-    MasteryUp       = 8,  // 元素精通 +5
-    Count           = 9,  // 增益总数
+    Shield          = 6,  // 护盾层数上限 +1
+    MasteryUp       = 7,  // 元素精通 +5
+    Count           = 8,  // 增益总数
 };
 
 struct GameState {
@@ -53,16 +53,20 @@ struct GameState {
     std::vector<BuffType> active_buffs;    // 已选增益（死亡后清零）
     std::vector<BuffType> buff_choices;    // 本关候选增益（3 个，LevelComplete 时填入）
 
-    // 护盾层数（由结晶晶片拾取获得，受伤优先消耗护盾）
-    int       shield_count   = 0;
-    // 护盾层数上限（默认 5，可选 Shield 增益 +1）
-    int       shield_max     = 5;
-
-    // 玩家当前选中的射击元素（初始默认 Pyro，数字键 1~7 切换）
-    ElementType player_current_element = ElementType::Pyro;
-
-    // 元素精通：剧变反应（超载/感电/超导/扩散）的伤害系数
-    //   剧变伤害 = 精通 × 反应系数（超载2.0/感电1.2/超导1.0/扩散1.2）
-    //   初始值 2.0 → 超导伤害 = 2×1.0 = 2 = 普攻10的1/5
-    float     elemental_mastery = 2.0f;
+    // —— 玩家基础属性配置（只读，单一真相源）——
+    // spawn_player 初始化读这里；LevelSystem::reset / load_level(reset_hp) 把玩家
+    // 运行时字段从这里写回出厂值。玩家运行时当前值（被 buff 改写的）挂在玩家实体的
+    // PlayerStats 组件上，GameState 不再持有任何运行时战斗字段。
+    // 倍率类基础值恒为 1.0，也放这里以便 reset 统一恢复。
+    struct PlayerBase {
+        float       move_speed         = 200.0f;  // 玩家移速标量
+        float       max_hp             = 100.0f;  // 生命上限
+        int         shield_max         = 5;       // 护盾层数上限
+        float       attack_cooldown    = 0.5f;    // 射击冷却基础时长（秒）
+        float       bullet_base_damage = 10.0f;   // 子弹基础伤害
+        float       elemental_mastery  = 2.0f;    // 元素精通基础值
+        ElementType start_element      = ElementType::Pyro;  // 初始射击元素
+        float       atk_dmg_mult       = 1.0f;    // 子弹伤害倍率基础值
+        float       elem_dmg_mult      = 1.0f;    // 反应伤害倍率基础值
+    } base;
 };

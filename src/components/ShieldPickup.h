@@ -8,7 +8,7 @@
 //  挂在 Identity=Pickup 的实体上，PickupSystem 拾取后读取并生效。
 //
 //  来源：岩元素结晶反应（岩 × 火/水/雷/冰）在敌人周围掉落。
-//  效果：拾取后 GameState.shield_count += layers（受 shield_max 上限约束）。
+//  效果：拾取后玩家 PlayerStats.shield_count += layers（受 shield_max 上限约束）。
 //
 //  预留扩展：element 字段记录对应结晶元素，未来可实现元素抗性护盾。
 // =====================================================================

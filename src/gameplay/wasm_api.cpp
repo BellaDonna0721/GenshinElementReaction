@@ -15,6 +15,7 @@
 #include "../gameplay/BulletPool.h"
 #include "../gameplay/EnemyManager.h"
 #include "../gameplay/LevelLoader.h"
+#include "../gameplay/BuffRegistry.h"
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/DamageNumberQueue.h"
 #include "../components/singletonComponents/HitFxQueue.h"
@@ -306,6 +307,44 @@ int wasm_get_active_buff(int idx) {
     GameState* gs = g_world->get_component<GameState>(0);
     if (!gs || idx < 0 || idx >= static_cast<int>(gs->active_buffs.size())) return -1;
     return static_cast<int>(gs->active_buffs[idx]);
+}
+
+// 函数功能：返回已注册增益的总数（即 BuffType::Count），TS 侧据此拉取整张增益表
+// 参数：无
+// 返回值：增益总数
+EMSCRIPTEN_KEEPALIVE
+int wasm_get_buff_count() {
+    return BuffRegistry::count();
+}
+
+// 函数功能：把指定增益的显示名称以 UTF-8 拷贝进调用方缓冲区（C++ 为唯一数据源，避免 TS 副本漂移）
+// 参数：id 增益索引（0 ~ count-1）；buf 目标缓冲区指针；buf_len 缓冲区字节数
+// 返回值：写入的字节数（不含终止符）；id 越界或 buf 无效时返回 -1 并将 buf[0] 置 '\0'
+EMSCRIPTEN_KEEPALIVE
+int wasm_get_buff_name(int id, char* buf, int buf_len) {
+    if (!buf || buf_len <= 0) return -1;
+    buf[0] = '\0';
+    if (id < 0 || id >= BuffRegistry::count()) return -1;
+    const char* s = BuffRegistry::get(static_cast<BuffType>(id)).name;
+    int n = 0;
+    while (n < buf_len - 1 && s[n] != '\0') { buf[n] = s[n]; ++n; }
+    buf[n] = '\0';
+    return n;
+}
+
+// 函数功能：把指定增益的显示描述以 UTF-8 拷贝进调用方缓冲区（C++ 为唯一数据源，避免 TS 副本漂移）
+// 参数：id 增益索引（0 ~ count-1）；buf 目标缓冲区指针；buf_len 缓冲区字节数
+// 返回值：写入的字节数（不含终止符）；id 越界或 buf 无效时返回 -1 并将 buf[0] 置 '\0'
+EMSCRIPTEN_KEEPALIVE
+int wasm_get_buff_desc(int id, char* buf, int buf_len) {
+    if (!buf || buf_len <= 0) return -1;
+    buf[0] = '\0';
+    if (id < 0 || id >= BuffRegistry::count()) return -1;
+    const char* s = BuffRegistry::get(static_cast<BuffType>(id)).description;
+    int n = 0;
+    while (n < buf_len - 1 && s[n] != '\0') { buf[n] = s[n]; ++n; }
+    buf[n] = '\0';
+    return n;
 }
 
 // ========== Boss 路径调试导出 ==========

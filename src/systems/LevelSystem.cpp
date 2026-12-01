@@ -6,6 +6,8 @@
 #include "../components/Health.h"
 #include "../components/Velocity.h"
 #include "../components/RenderInfo.h"
+#include "../components/PlayerStats.h"
+#include "../components/AttackCooldown.h"
 #include "../utils/ElementColor.h"
 #include "../gameplay/SpawnPreset.h"
 #include "../gameplay/EnemyManager.h"
@@ -48,9 +50,8 @@ void LevelSystem::reset(World& world) {
         gs->level_cleared  = false;
         gs->active_buffs.clear();
         gs->buff_choices.clear();
-        gs->shield_count   = 0;
-        gs->shield_max     = 5;
         gs->is_training    = false;  // 进入关卡模式
+        // 玩家运行时字段（被 buff 改写的）由下方 load_level(1, true) 从 base 写回出厂值
         // 波次进度重置
         gs->wave_index     = 0;
         gs->wave_timer     = 0.0f;
@@ -109,32 +110,46 @@ void LevelSystem::load_level(World& world, int level_number, bool reset_hp) {
         spawn_wall(world, wd.x, wd.y, wd.w, wd.h);
     }
 
-    // 定位玩家并重置状态
+    // 定位玩家：
+    //   reset_hp=true （全量重开）→ 从 base 写回所有被 buff 改写的运行时字段（修掉"幽灵增益"），
+    //                                 同时回满血、复位位置/元素/颜色；
+    //   reset_hp=false（过关过渡）→ 保留 buff 累积值，仅复位位置/元素/颜色/无敌帧，当前血量继承。
     for (auto e : world.query<Transform, IdentityTag>()) {
         auto* id = world.get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) {
-            auto* t = world.get_component<Transform>(e);
-            if (t) {
-                t->x = cfg.player_spawn.x;
-                t->y = cfg.player_spawn.y;
-            }
-            // 重置玩家元素为火（和 spawn_player 默认一致）
-            if (gs) gs->player_current_element = ElementType::Pyro;
-            auto* ri = world.get_component<RenderInfo>(e);
-            if (ri) {
-                ElementColor c = get_element_color(ElementType::Pyro);
-                ri->color_r = c.r;
-                ri->color_g = c.g;
-                ri->color_b = c.b;
-            }
-            // 重置玩家血量（仅重新开始时重置为满血；过关时继承当前血量）
-            Health* hp = world.get_component<Health>(e);
-            if (hp) {
-                if (reset_hp) hp->current_hp = hp->max_hp;
-                hp->invincible_timer = 0.0f;
-            }
-            break;
+        if (!id || id->identity_type != Identity::Player) continue;
+
+        auto* t  = world.get_component<Transform>(e);
+        if (t) { t->x = cfg.player_spawn.x; t->y = cfg.player_spawn.y; }
+
+        PlayerStats* ps = world.get_component<PlayerStats>(e);
+        RenderInfo*  ri = world.get_component<RenderInfo>(e);
+        Health*      hp = world.get_component<Health>(e);
+
+        // 两分支都做：复位射击元素为初始元素 + 对应颜色 + 清无敌帧
+        if (gs && ps) ps->current_element = gs->base.start_element;
+        if (ri) {
+            ElementType el = ps ? ps->current_element : ElementType::Pyro;
+            ElementColor c = get_element_color(el);
+            ri->color_r = c.r; ri->color_g = c.g; ri->color_b = c.b;
         }
+        if (hp) hp->invincible_timer = 0.0f;
+
+        // 全量重开：从 base 恢复所有运行时字段出厂值
+        if (reset_hp && gs) {
+            Velocity* vel = world.get_component<Velocity>(e);
+            if (vel) vel->speed = gs->base.move_speed;
+            if (hp) { hp->max_hp = gs->base.max_hp; hp->current_hp = gs->base.max_hp; }
+            AttackCooldown* cd = world.get_component<AttackCooldown>(e);
+            if (cd) cd->duration = gs->base.attack_cooldown;
+            if (ps) {
+                ps->elemental_mastery = gs->base.elemental_mastery;
+                ps->shield_count      = 0;
+                ps->shield_max        = gs->base.shield_max;
+                ps->atk_dmg_mult      = gs->base.atk_dmg_mult;
+                ps->elem_dmg_mult     = gs->base.elem_dmg_mult;
+            }
+        }
+        break;
     }
 
     // === 构建路径网格 ===
@@ -258,36 +273,60 @@ void LevelSystem::apply_buff_and_next(World& world, BuffType buff) {
 
     gs->active_buffs.push_back(buff);
 
-    // 找到玩家
+    // 找到玩家实体
     Entity player = INVALID_ENTITY;
     for (auto e : world.query<Health, IdentityTag>()) {
         auto* id = world.get_component<IdentityTag>(e);
         if (id && id->identity_type == Identity::Player) { player = e; break; }
     }
 
-    // 即时生效类增益
+    // 所有增益效果直接写到玩家对应组件字段（无中间缓存），各系统每帧直接读。
+    // 选增益 → 就地改字段；死亡重开 → load_level(reset_hp) 从 base 写回出厂值。
     if (player != INVALID_ENTITY) {
-        Health* hp = world.get_component<Health>(player);
-        if (hp) {
-            switch (buff) {
-                case BuffType::MaxHpUp:
-                    hp->max_hp += BuffRegistry::get(buff).value;
-                    hp->current_hp = hp->max_hp;
-                    break;
-                case BuffType::Heal:
-                    hp->current_hp = std::min(hp->max_hp, hp->current_hp + hp->max_hp * BuffRegistry::get(buff).value);
-                    break;
-                case BuffType::Shield:
-                    gs->shield_max++;
-                    break;
-                default:
-                    break;
+        const float v = BuffRegistry::get(buff).value;
+        switch (buff) {
+            case BuffType::AttackUp: {
+                PlayerStats* ps = world.get_component<PlayerStats>(player);
+                if (ps) ps->atk_dmg_mult *= (1.0f + v);
+                break;
             }
-        }
-        // 移速增益：修改玩家 Velocity.speed（不依赖 Health，独立处理）
-        if (buff == BuffType::MoveSpeedUp) {
-            Velocity* vel = world.get_component<Velocity>(player);
-            if (vel) vel->speed *= (1.0f + BuffRegistry::get(buff).value);
+            case BuffType::AttackSpeedUp: {
+                // 累乘：冷却时长 ×(1 - v)，选得越多冷却越短（常规乘算）
+                AttackCooldown* cd = world.get_component<AttackCooldown>(player);
+                if (cd) cd->duration *= (1.0f - v);
+                break;
+            }
+            case BuffType::ElementDamageUp: {
+                PlayerStats* ps = world.get_component<PlayerStats>(player);
+                if (ps) ps->elem_dmg_mult += v;
+                break;
+            }
+            case BuffType::MasteryUp: {
+                PlayerStats* ps = world.get_component<PlayerStats>(player);
+                if (ps) ps->elemental_mastery += v;
+                break;
+            }
+            case BuffType::MaxHpUp: {
+                Health* hp = world.get_component<Health>(player);
+                if (hp) hp->max_hp += v;
+                break;
+            }
+            case BuffType::Heal: {
+                Health* hp = world.get_component<Health>(player);
+                if (hp) hp->current_hp = std::min(hp->max_hp, hp->current_hp + hp->max_hp * v);
+                break;
+            }
+            case BuffType::Shield: {
+                PlayerStats* ps = world.get_component<PlayerStats>(player);
+                if (ps) ps->shield_max++;
+                break;
+            }
+            case BuffType::MoveSpeedUp: {
+                Velocity* vel = world.get_component<Velocity>(player);
+                if (vel) vel->speed *= (1.0f + v);
+                break;
+            }
+            default: break;
         }
     }
 

@@ -7,6 +7,7 @@
 #include "../components/IdentityTag.h"
 #include "../components/ShieldPickup.h"
 #include "../components/ElementPayload.h"
+#include "../components/PlayerStats.h"
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/HitEventQueue.h"
 #include "../components/singletonComponents/GameState.h"
@@ -305,17 +306,18 @@ void ElementReactionSystem::update(World& world, float dt) {
     // 全局伤害队列（挂 Entity 0）：增幅反应触发时写入反应伤害事件
     DamageQueue* dmg_queue = world.get_component<DamageQueue>(0);
 
-    // 元素反应伤害增益（仅增幅反应）
+    // 玩家反应伤害倍率 / 元素精通：直接读玩家 PlayerStats（buff 已就地写入），无中间缓存
     float elem_dmg_mult = 1.0f;
-    // 元素精通（剧变反应伤害系数）= 基础值 + MasteryUp 增益叠加
-    float elemental_mastery = 0.0f;
-    GameState* gs = world.get_component<GameState>(0);
-    if (gs) {
-        elemental_mastery = gs->elemental_mastery;
-        for (auto b : gs->active_buffs) {
-            if (b == BuffType::ElementDamageUp) elem_dmg_mult += BuffRegistry::get(b).value;
-            else if (b == BuffType::MasteryUp)  elemental_mastery += BuffRegistry::get(b).value;
+    float elemental_mastery = 2.0f;
+    for (auto e : world.query<PlayerStats, IdentityTag>()) {
+        auto* id = world.get_component<IdentityTag>(e);
+        if (!id || id->identity_type != Identity::Player) continue;
+        PlayerStats* ps = world.get_component<PlayerStats>(e);
+        if (ps) {
+            elem_dmg_mult     = ps->elem_dmg_mult;
+            elemental_mastery = ps->elemental_mastery;
         }
+        break;
     }
 
     // 消费 HitEventQueue：把子弹命中事件翻译成待处理附着（pending）

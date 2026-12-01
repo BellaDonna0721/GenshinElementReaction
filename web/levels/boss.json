@@ -1,0 +1,65 @@
+[
+  {
+    "level_id": 1,
+    "is_boss": true,
+    "player_spawn": {
+      "x": 0.1458,
+      "y": 0.8419
+    },
+    "walls": [],
+    "waves": [
+      {
+        "delay": 1,
+        "spawns": [
+          {
+            "preset_id": 3,
+            "x": 0.333,
+            "y": 0.5194
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "level_id": 2,
+    "is_boss": true,
+    "player_spawn": {
+      "x": 0.2852,
+      "y": 0.5563
+    },
+    "walls": [],
+    "waves": [
+      {
+        "delay": 1,
+        "spawns": [
+          {
+            "preset_id": 3,
+            "x": 0.6278,
+            "y": 0.5677
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "level_id": 3,
+    "is_boss": true,
+    "player_spawn": {
+      "x": 0.15,
+      "y": 0.5
+    },
+    "walls": [],
+    "waves": [
+      {
+        "delay": 1,
+        "spawns": [
+          {
+            "preset_id": 3,
+            "x": 0.4515,
+            "y": 0.8106
+          }
+        ]
+      }
+    ]
+  }
+]

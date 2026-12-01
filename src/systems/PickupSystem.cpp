@@ -1,8 +1,10 @@
 #include "PickupSystem.h"
 #include "../core/World.h"
 #include "../components/ShieldPickup.h"
+#include "../components/IdentityTag.h"
 #include "../components/singletonComponents/HitEventQueue.h"
 #include "../components/singletonComponents/GameState.h"
+#include "../components/PlayerStats.h"
 #include <vector>
 #include <algorithm>
 
@@ -10,8 +12,14 @@ void PickupSystem::update(World& world, float dt) {
     (void)dt;
 
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
-    GameState* gs = world.get_component<GameState>(0);
-    if (!hit_queue || !gs) return;
+    if (!hit_queue) return;
+
+    // 定位玩家 PlayerStats（护盾层数 / 上限）
+    PlayerStats* ps = nullptr;
+    for (auto e : world.query<PlayerStats, IdentityTag>()) {
+        auto* id = world.get_component<IdentityTag>(e);
+        if (id && id->identity_type == Identity::Player) { ps = world.get_component<PlayerStats>(e); break; }
+    }
 
     // 收集本帧被拾取的道具（遍历中不销毁，避免迭代器失效）
     std::vector<Entity> picked;
@@ -23,7 +31,7 @@ void PickupSystem::update(World& world, float dt) {
 
         // 护盾晶片
         if (auto* shield = world.get_component<ShieldPickup>(ev.victim)) {
-            gs->shield_count = std::min(gs->shield_count + shield->layers, gs->shield_max);
+            if (ps) ps->shield_count = std::min(ps->shield_count + shield->layers, ps->shield_max);
         }
 
         picked.push_back(ev.victim);

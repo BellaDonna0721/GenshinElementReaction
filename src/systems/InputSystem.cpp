@@ -9,6 +9,7 @@
 #include "../components/RenderInfo.h"
 #include "../components/FacingDirection.h"
 #include "../components/AttackCooldown.h"
+#include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
 #include "../gameplay/BuffRegistry.h"
 #include "../utils/ElementColor.h"
@@ -22,15 +23,7 @@ InputState g_input;
 void InputSystem::update(World& world, float dt) {
     // 注意：冷却递减已由流水线最前的 AttackCooldownSystem 统一完成，
     // 本系统只负责查 remaining → 触发 → 重置。
-
-    // 读取全局增益
     GameState* gs = world.get_component<GameState>(0);
-    float atk_speed_mult = 1.0f;
-    if (gs) {
-        for (auto b : gs->active_buffs) {
-            if (b == BuffType::AttackSpeedUp) atk_speed_mult -= BuffRegistry::get(b).value;
-        }
-    }
 
     // 用 IdentityTag 过滤玩家
     for (auto e : world.query<Transform, Velocity, FacingDirection, IdentityTag, RenderInfo, AttackCooldown>()) {
@@ -42,12 +35,13 @@ void InputSystem::update(World& world, float dt) {
         auto* face = world.get_component<FacingDirection>(e);
         auto* ri   = world.get_component<RenderInfo>(e);
         auto* cd   = world.get_component<AttackCooldown>(e);
+        auto* ps   = world.get_component<PlayerStats>(e);
 
         // ========== ① 数字键切换玩家元素（1~6）==========
         if (g_input.element_key >= 1 && g_input.element_key <= 6) {
             ElementType new_elem = s_key_to_elem[g_input.element_key];
             if (new_elem != ElementType::None) {
-                gs->player_current_element = new_elem;
+                if (ps) ps->current_element = new_elem;
                 ElementColor c = get_element_color(new_elem);
                 ri->color_r = c.r;
                 ri->color_g = c.g;
@@ -77,19 +71,21 @@ void InputSystem::update(World& world, float dt) {
         // --- 射击 ---
         bool want_fire = g_input.mouse_click || g_input.mouse_right_click;
         if (want_fire && cd && cd->is_ready()) {
-            cd->remaining = cd->duration * atk_speed_mult;  // buff 影响生效冷却时长
-            ElementType elem = gs->player_current_element;
+            // duration 已含 AttackSpeedUp 累乘效果，直接用作本次冷却时长
+            cd->remaining = cd->duration;
+            ElementType elem = ps ? ps->current_element : ElementType::Pyro;
             if (elem == ElementType::None) elem = ElementType::Pyro;
             ElementStrength strength = g_input.mouse_right_click
                                          ? ElementStrength::Strong
                                          : ElementStrength::Weak;
-            fire(world, t->x, t->y, face->dx, face->dy, elem, strength, gs);
+            fire(world, t->x, t->y, face->dx, face->dy, elem, strength, gs, ps);
         }
     }
 }
 
 void InputSystem::fire(World& world, float from_x, float from_y, float dir_x, float dir_y,
-                       ElementType elem, ElementStrength strength, GameState* gs) {
+                       ElementType elem, ElementStrength strength, GameState* gs,
+                       const PlayerStats* ps) {
     Entity e = g_bullet_pool.acquire();
     if (e == INVALID_ENTITY) return;
 
@@ -112,16 +108,9 @@ void InputSystem::fire(World& world, float from_x, float from_y, float dir_x, fl
     life.remaining = 2.5f;
     world.add_component<Lifetime>(e, life);
 
-    // 攻击力：基础 10，叠加攻击增益
-    //   AttackUp: +20%（百分比）
-    //   BulletDamageUp: +5（固定值）
-    float base_damage = 10.0f;
-    if (gs) {
-        for (auto b : gs->active_buffs) {
-            if (b == BuffType::AttackUp)        base_damage *= (1.0f + BuffRegistry::get(b).value);
-            else if (b == BuffType::BulletDamageUp) base_damage += BuffRegistry::get(b).value;
-        }
-    }
+    // 子弹伤害 = 基础伤害（base 配置）× 攻击增益倍率（玩家 PlayerStats，AttackUp 累乘）
+    float base_damage = (gs ? gs->base.bullet_base_damage : 10.0f)
+                      * (ps ? ps->atk_dmg_mult : 1.0f);
 
     ElementPayload payload;
     payload.element     = elem;

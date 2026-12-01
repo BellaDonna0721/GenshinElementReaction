@@ -9,6 +9,7 @@
 #include "../components/BoxCollider.h"
 #include "../components/EnemyAI.h"
 #include "../components/Velocity.h"
+#include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
 #include "../components/singletonComponents/HitEventQueue.h"
 #include "../components/singletonComponents/HitFxQueue.h"
@@ -187,9 +188,9 @@ void OutputSystem::update(World& world, float dt) {
         // 玩家护盾标记：复用 bullet_strength 字段（玩家恒为0），写入当前护盾层数
         // TS 侧据此绘制土黄色护盾圆圈（0=无护盾，1~5=护盾层数）
         if (id->identity_type == Identity::Player) {
-            GameState* gs = world.get_component<GameState>(0);
-            if (gs) {
-                cmd.bullet_strength = static_cast<uint8_t>(std::min(gs->shield_count, 255));
+            PlayerStats* ps = world.get_component<PlayerStats>(e);
+            if (ps) {
+                cmd.bullet_strength = static_cast<uint8_t>(std::min(ps->shield_count, 255));
             }
         }
 

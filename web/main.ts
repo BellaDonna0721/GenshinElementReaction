@@ -39,6 +39,9 @@ interface GameModule {
   _wasm_select_buff: (buff_id: number) => void;
   _wasm_get_active_buff_count: () => number;
   _wasm_get_active_buff: (idx: number) => number;
+  _wasm_get_buff_count: () => number;
+  _wasm_get_buff_name: (id: number, buf: number, len: number) => number;
+  _wasm_get_buff_desc: (id: number, buf: number, len: number) => number;
   _wasm_get_world_size: () => number;
   _wasm_load_levels: (ptr: number, len: number) => void;
   _malloc: (size: number) => number;
@@ -48,17 +51,29 @@ interface GameModule {
   HEAP32: Int32Array;
 }
 
-// 增益信息表（与 C++ BuffRegistry 对齐）
-const BUFF_INFO: Array<{ name: string; desc: string }> = [
-  { name: '攻击强化', desc: '攻击力 +20%' },
-  { name: '疾速射击', desc: '攻击速度 +15%' },
-  { name: '疾风步',   desc: '移动速度 +15%' },
-  { name: '强健体魄', desc: '生命上限 +30 并回满' },
-  { name: '治愈之光', desc: '立即回复 50% 生命值' },
-  { name: '元素精通', desc: '元素反应伤害 +25%' },
-  { name: '穿透弹',   desc: '子弹伤害 +5' },
-  { name: '元素护盾', desc: '获得一层护盾' },
-];
+// 增益信息表：wasm 初始化后由 C++ BuffRegistry 运行时拉取填充
+// C++ 是唯一数据源，避免 TS 维护副本与枚举/注册表漂移导致出现 ???
+let BUFF_INFO: Array<{ name: string; desc: string }> = [];
+
+// 函数功能：从 wasm 拉取全部增益的名称与描述（UTF-8），填充 BUFF_INFO（wasm 初始化后调用一次）
+// 参数：无
+// 返回值：无
+function loadBuffInfoFromWasm(): void {
+  BUFF_INFO = [];
+  const count = wasmModule._wasm_get_buff_count();
+  const BUF_LEN = 128;
+  const ptr = wasmModule._malloc(BUF_LEN);
+  const decoder = new TextDecoder('utf-8');
+  for (let i = 0; i < count; i++) {
+    wasmModule._wasm_get_buff_name(i, ptr, BUF_LEN);
+    // 拷贝到非 resizable 的新 ArrayBuffer，否则新版浏览器 TextDecoder.decode 会抛 TypeError
+    const name = decoder.decode(new Uint8Array(wasmModule.HEAPU8.subarray(ptr, ptr + BUF_LEN))).split('\0')[0];
+    wasmModule._wasm_get_buff_desc(i, ptr, BUF_LEN);
+    const desc = decoder.decode(new Uint8Array(wasmModule.HEAPU8.subarray(ptr, ptr + BUF_LEN))).split('\0')[0];
+    BUFF_INFO.push({ name, desc });
+  }
+  wasmModule._free(ptr);
+}
 
 let wasmModule: GameModule;
 let renderer: Renderer;
@@ -514,6 +529,7 @@ async function enterTraining(): Promise<void> {
     // @ts-ignore
     wasmModule = await (window as any).GameModule();
     wasmModule._wasm_init();
+    loadBuffInfoFromWasm();
     renderer.setCurrentElement(ElementType.Pyro);
     wasmInited = true;
   } else {
@@ -532,8 +548,8 @@ async function enterTraining(): Promise<void> {
 // 从 levels.json 加载关卡数据并传入 wasm
 async function loadLevels(): Promise<void> {
   try {
-    const resp = await fetch('levels/levels.json');
-    if (!resp.ok) throw new Error('levels.json 加载失败');
+    const resp = await fetch('levels/boss.json');
+    if (!resp.ok) throw new Error('关卡文件加载失败');
     const text = await resp.text();
     const bytes = new TextEncoder().encode(text);
     const ptr = wasmModule._malloc(bytes.length + 1);
@@ -556,6 +572,7 @@ async function enterGame(): Promise<void> {
     // @ts-ignore
     wasmModule = await (window as any).GameModule();
     wasmModule._wasm_init();
+    loadBuffInfoFromWasm();
     wasmInited = true;
   }
   await loadLevels();  // 加载关卡 JSON
@@ -595,7 +612,7 @@ function showBuffSelect(): void {
   cards.innerHTML = '';
 
   choices.forEach(id => {
-    const info = BUFF_INFO[id] || { name: '???', desc: '' };
+    const info = BUFF_INFO[id] || { name: `???(#${id})`, desc: '' };
     const card = document.createElement('div');
     card.className = 'buff-card';
     card.innerHTML = `<div class="buff-name">${info.name}</div><div class="buff-desc">${info.desc}</div>`;
