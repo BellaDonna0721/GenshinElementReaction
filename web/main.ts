@@ -350,7 +350,7 @@ function readBossPath(): Array<{ x: number; y: number }> {
   return result;
 }
 
-// 读取 Costmap 热力图数据（每格一个 float，-1=墙，0=无代价，越大越近墙）
+// 读取 Path grid 掩码（每格一个 float，-1=不可通行（墙+膨胀带+边界），0=可通行），供膨胀格标红用
 const PATH_GRID_W = 40;
 const PATH_GRID_H = 28;
 function readCostmap(): Float32Array | null {

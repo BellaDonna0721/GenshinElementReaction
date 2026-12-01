@@ -8,7 +8,14 @@
 
 const WORLD_W = 1000;
 const WORLD_H = 700;
-const GRID_SIZE = 50; // 网格辅助线间距（像素）
+
+// 寻路网格参数：必须与 C++ 侧 GameConfig（PATH_CELL_SIZE / PATH_GRID_W / PATH_GRID_H / PATH_AGENT_CLEARANCE）
+// 保持一致。编辑器据此复刻 build_grid 实时预览膨胀效果；网格辅助线也复用同一尺寸，与寻路格对齐。
+const PATH_CELL_SIZE = 25;
+const PATH_GRID_W = 40;
+const PATH_GRID_H = 28;
+const PATH_AGENT_CLEARANCE = 36;
+const GRID_SIZE = PATH_CELL_SIZE; // 网格辅助线间距（像素）
 
 // preset_id → 颜色（与 SpawnPreset 中 EnemyPreset.element 对应）
 const PRESET_COLORS: Record<number, string> = {
@@ -58,6 +65,7 @@ let currentTool: Tool = 'select';
 let currentPreset = 0;
 let activeWaveIndex = 0;
 let selection: Selection = null;
+let showExpand = true;  // 膨胀预览开关（顶部栏「膨胀预览」复选框）
 
 let isDragging = false;
 let dragStart: { x: number; y: number } | null = null;
@@ -99,6 +107,52 @@ function curLevel(): Level {
   return levels[currentLevelIndex];
 }
 
+// ===== 膨胀预览：复刻 C++ PathFinder::build_grid =====
+// 点到轴对齐矩形（中心 rx,ry，半宽 hw，半高 hh）的最近距离平方（像素）
+function pointRectDistSq(px: number, py: number, rx: number, ry: number, hw: number, hh: number): number {
+  const cx = px < rx - hw ? rx - hw : (px > rx + hw ? rx + hw : px);
+  const cy = py < ry - hh ? ry - hh : (py > ry + hh ? ry + hh : py);
+  const dx = px - cx, dy = py - cy;
+  return dx * dx + dy * dy;
+}
+
+// 按 PATH_AGENT_CLEARANCE 几何膨胀：返回 blocked[y][x]，true=不可通行（墙+膨胀带+边界）
+function buildExpandMask(walls: Wall[]): boolean[][] {
+  const clearSq = PATH_AGENT_CLEARANCE * PATH_AGENT_CLEARANCE;
+  const blocked: boolean[][] = [];
+  for (let cy = 0; cy < PATH_GRID_H; cy++) {
+    const row: boolean[] = [];
+    for (let cx = 0; cx < PATH_GRID_W; cx++) {
+      const wx = cx * PATH_CELL_SIZE + PATH_CELL_SIZE / 2;
+      const wy = cy * PATH_CELL_SIZE + PATH_CELL_SIZE / 2;
+      let blk = false;
+      for (const w of walls) {
+        const rx = w.x * WORLD_W, ry = w.y * WORLD_H;
+        const hw = (w.w * WORLD_W) / 2, hh = (w.h * WORLD_H) / 2;
+        if (pointRectDistSq(wx, wy, rx, ry, hw, hh) < clearSq) { blk = true; break; }
+      }
+      row.push(blk);
+    }
+    blocked.push(row);
+  }
+  // 边界一圈标记不可通行（与 C++ build_grid 一致）
+  for (let cx = 0; cx < PATH_GRID_W; cx++) { blocked[0][cx] = true; blocked[PATH_GRID_H - 1][cx] = true; }
+  for (let cy = 0; cy < PATH_GRID_H; cy++) { blocked[cy][0] = true; blocked[cy][PATH_GRID_W - 1] = true; }
+  return blocked;
+}
+
+// 把不可通行格标红（墙体随后由 render 中的墙绘制覆盖，红色只显现在膨胀带与边界）
+function drawExpandMask(ctx: CanvasRenderingContext2D, blocked: boolean[][]): void {
+  ctx.fillStyle = 'rgba(255, 60, 60, 0.32)';
+  for (let cy = 0; cy < PATH_GRID_H; cy++) {
+    for (let cx = 0; cx < PATH_GRID_W; cx++) {
+      if (blocked[cy][cx]) {
+        ctx.fillRect(cx * PATH_CELL_SIZE, cy * PATH_CELL_SIZE, PATH_CELL_SIZE, PATH_CELL_SIZE);
+      }
+    }
+  }
+}
+
 // ===== 渲染 =====
 function render(): void {
   ctx.clearRect(0, 0, WORLD_W, WORLD_H);
@@ -129,6 +183,9 @@ function render(): void {
   ctx.strokeRect(1, 1, WORLD_W - 2, WORLD_H - 2);
 
   const lvl = curLevel();
+
+  // 膨胀预览：把不可通行格标红（画在墙体之前，墙体会覆盖自身所占格的红色）
+  if (showExpand) drawExpandMask(ctx, buildExpandMask(lvl.walls));
 
   // 墙体
   lvl.walls.forEach((w, i) => {
@@ -776,6 +833,12 @@ async function init(): Promise<void> {
   (document.getElementById('presetSelect') as HTMLSelectElement).addEventListener('change', (e) => {
     currentPreset = parseInt((e.target as HTMLSelectElement).value, 10);
     if (currentTool === 'enemy') setTool('enemy');
+  });
+
+  // 膨胀预览开关
+  (document.getElementById('chkExpand') as HTMLInputElement).addEventListener('change', (e) => {
+    showExpand = (e.target as HTMLInputElement).checked;
+    render();
   });
 
   // 关卡选择

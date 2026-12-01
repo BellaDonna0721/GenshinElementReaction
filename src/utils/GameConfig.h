@@ -9,8 +9,9 @@ namespace GameConfig {
     constexpr float WORLD_H      = 700.0f;   // 世界高度（画布高）
 
     // === 调试可视化开关 ===
-    // 开发测试时设为 true 显示 A* 路径黄线 + 热力图，发布版本设为 false 关闭
-    inline constexpr bool DEBUG_PATH_VIS = true;
+    // 开发测试时设为 true，发布版本设为 false 关闭
+    inline constexpr bool DEBUG_PATH_VIS = true;        // 显示 A* 路径黄线
+    inline constexpr bool DEBUG_GRID_EXPAND = true;     // 把膨胀后的不可通行格（墙+膨胀带+边界）标红
 
     // === 路径网格参数 ===
     constexpr float PATH_CELL_SIZE = 25.0f;

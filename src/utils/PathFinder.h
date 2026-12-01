@@ -15,8 +15,9 @@
 //      即标记不可通行。等价于把墙体按 agent 半径做 Minkowski 膨胀后再栅格化，
 //      路径中心线恒有 radius 净空，直线段可贴墙且不穿模，运行时无需碰撞兜底。
 //    · 对角规则：No corner cut（两侧正交都可通行才允许）。
-//    · 路径简化：LOS 拉直共线/可直达的中间点，保留方向变化的拐角。
-//      简化在膨胀后的网格上做，拉直后的线段仍满足净空约束。
+//    · 路径简化：LOS 拉直可直达的中间点，保留方向变化的拐角。
+//      LOS 用连续几何净空校验（点到墙 AABB / 边界的真实距离 ≥ clearance），
+//      而非离散 cell 采样，避免拉直线段切墙穿墙。
 //    · 起点/终点若落在不可通行格，取周围 8 邻域欧式最近的可通行格，
 //      避免重算时航点指到身后造成前进-回拉抖动。
 // =====================================================================
@@ -26,6 +27,15 @@ namespace PathFinder {
 // === 网格 ===
 // true = 可通行，false = 墙 / 边界
 inline std::vector<std::vector<bool>> grid;
+
+// 墙体 AABB 列表（build_grid 时保存，供几何净空校验复用，避免只依赖离散 grid）
+inline std::vector<WallDef> g_walls;
+
+// 几何辅助函数前向声明
+inline float point_rect_dist_sq(float px, float py, float rx, float ry, float hw, float hh);
+inline bool  point_in_world(float px, float py);
+inline bool  point_inside_wall(float px, float py);
+inline float point_clearance_sq(float px, float py);
 
 inline void ensure_size() {
     grid.resize(GameConfig::PATH_GRID_H);
@@ -45,37 +55,40 @@ inline float cell_center(int c) {
     return c * GameConfig::PATH_CELL_SIZE + GameConfig::PATH_CELL_SIZE * 0.5f;
 }
 
-// 线段连线是否全程落在可通行格上（按半 cell 步长采样）。
-// allow_blocked_start=true 时，允许线段起点本身落在膨胀格
+// 线段连线是否全程拥有足够几何净空（连续采样，1px 步长）。
+// 用点到墙体 AABB / 世界边界的真实最近距离判定，替代离散 cell 采样——
+// 离散采样会把"穿入墙实体"和"落在膨胀带"混为一谈（grid 中都是 false），
+// 导致 find_reachable 误选墙对面的起点、路径简化拉直穿墙。几何版显式区分：
+//   · 穿入墙实体 / 出界 —— 任何情况都不可走；
+//   · 膨胀带（墙外 0~clearance）—— allow_blocked_start 时起点侧容忍。
 // 参数：
-//   x0, y0             — 输入：线段起点世界坐标（通常是实体当前位置，可能落在膨胀格内）。
+//   x0, y0             — 输入：线段起点世界坐标（通常是实体当前位置，可能落在膨胀带内）。
 //   x1, y1             — 输入：线段终点世界坐标（通常是候选 cell 的中心）。
-//   allow_blocked_start — 输入：是否容忍起点附近连续不可走。
-//                          true = 跳过起点侧的连续阻挡采样，进入可走区后才开始严格校验
-//                          false（默认）= 起点就必须可走，全程严格校验。
-// 返回：线段从进入可走区起全程可走返回 true；全程没进入过可走区或中途被挡返回 false。
+//   allow_blocked_start — 输入：是否容忍起点侧连续处于膨胀带。
+//                          true = 跳过起点侧的膨胀带采样，进入净空充足区后才开始严格校验；
+//                          false（默认）= 起点就必须净空充足，全程严格校验。
+// 返回：线段从进入净空充足区起全程可走返回 true；全程没进入过或中途被挡返回 false。
 inline bool segment_walkable(float x0, float y0, float x1, float y1,
                              bool allow_blocked_start = false) {
-    const float step = GameConfig::PATH_CELL_SIZE * 0.5f;
+    const float clear_sq = GameConfig::PATH_AGENT_CLEARANCE * GameConfig::PATH_AGENT_CLEARANCE;
+    const float step = 1.0f;  // 1px 采样，保证几何精度
     float dx = x1 - x0, dy = y1 - y0;
     float len = std::sqrt(dx * dx + dy * dy);
     int n = std::max(1, static_cast<int>(len / step));
-    bool enforcing = !allow_blocked_start;  // 是否已进入可走区（开始严格校验）
+    bool enforcing = !allow_blocked_start;  // 是否已进入净空充足区（开始严格校验）
     for (int i = 0; i <= n; i++) {
         float t = static_cast<float>(i) / static_cast<float>(n);
-        int cx = world_to_cell(x0 + dx * t);
-        int cy = world_to_cell(y0 + dy * t);
-        if (cy < 0 || cx < 0 || cy >= GameConfig::PATH_GRID_H || cx >= GameConfig::PATH_GRID_W) {
-            if (!enforcing) continue;
+        float px = x0 + dx * t;
+        float py = y0 + dy * t;
+        // 出界或穿入墙实体：任何情况都不可走（区别于膨胀带）
+        if (!point_in_world(px, py) || point_inside_wall(px, py)) return false;
+        if (point_clearance_sq(px, py) < clear_sq) {
+            if (!enforcing) continue;  // 仍在起点侧的膨胀带，跳过
             return false;
         }
-        if (!grid[cy][cx]) {
-            if (!enforcing) continue;  // 仍在起点附近的不可走区，跳过
-            return false;
-        }
-        enforcing = true;
+        enforcing = true;  // 进入净空充足区
     }
-    return enforcing;  // 全程不可走（没进入过可走区）视为失败
+    return enforcing;  // 全程未进入净空充足区视为失败
 }
 
 // 点到轴对齐矩形（中心 rx,ry，半宽 hw，半高 hh）的最近距离平方
@@ -85,6 +98,43 @@ inline float point_rect_dist_sq(float px, float py, float rx, float ry, float hw
     float dx = px - cx;
     float dy = py - cy;
     return dx * dx + dy * dy;
+}
+
+// 函数功能：判断点是否在世界矩形范围内
+// 参数：px — 输入：点的世界 x 坐标；py — 输入：点的世界 y 坐标
+// 返回值：在 [0,WORLD_W]×[0,WORLD_H] 内返回 true，否则 false
+inline bool point_in_world(float px, float py) {
+    return px >= 0.0f && px <= GameConfig::WORLD_W &&
+           py >= 0.0f && py <= GameConfig::WORLD_H;
+}
+
+// 函数功能：判断点是否穿入任一墙体实体内部
+// 参数：px — 输入：点的世界 x 坐标；py — 输入：点的世界 y 坐标
+// 返回值：落在某堵墙 AABB 内部返回 true，否则 false
+inline bool point_inside_wall(float px, float py) {
+    for (const auto& wd : g_walls) {
+        float hw = wd.w * 0.5f, hh = wd.h * 0.5f;
+        if (px >= wd.x - hw && px <= wd.x + hw &&
+            py >= wd.y - hh && py <= wd.y + hh) return true;
+    }
+    return false;
+}
+
+// 函数功能：计算点到最近墙体 AABB 表面或世界边界的净空距离平方
+// 参数：px — 输入：点的世界 x 坐标；py — 输入：点的世界 y 坐标
+// 返回值：到最近障碍（墙表面或世界边界）的距离平方；点在墙内时返回到表面的距离平方（是否穿入由 point_inside_wall 判定）
+inline float point_clearance_sq(float px, float py) {
+    float min_sq = 1e18f;
+    for (const auto& wd : g_walls) {
+        float d2 = point_rect_dist_sq(px, py, wd.x, wd.y, wd.w * 0.5f, wd.h * 0.5f);
+        if (d2 < min_sq) min_sq = d2;
+    }
+    float bd;
+    bd = px;                       if (bd * bd < min_sq) min_sq = bd * bd;
+    bd = GameConfig::WORLD_W - px; if (bd * bd < min_sq) min_sq = bd * bd;
+    bd = py;                       if (bd * bd < min_sq) min_sq = bd * bd;
+    bd = GameConfig::WORLD_H - py; if (bd * bd < min_sq) min_sq = bd * bd;
+    return min_sq;
 }
 
 // 构建 grid：按 agent 净空做几何膨胀
@@ -99,7 +149,9 @@ inline void build_grid(const std::vector<WallDef>& walls,
     const float clear_sq = clearance * clearance;
 
     // 初始全 true（可通行）
-    for (auto& row : grid) std::fill(row.begin(), row.end(), true);
+    for (auto& row : grid) {
+        std::fill(row.begin(), row.end(), true);
+    }
 
     // 几何膨胀：逐 cell 中心判定净空
     for (int cy = 0; cy < H; cy++) {
@@ -124,6 +176,9 @@ inline void build_grid(const std::vector<WallDef>& walls,
         grid[cy][0] = false;
         grid[cy][W - 1] = false;
     }
+
+    // 保存墙体 AABB
+    g_walls = walls;
 }
 
 // 从世界坐标 (px,py) 出发，在 (cx,cy) 周围找最近的、可达的可通行 cell。
@@ -133,10 +188,12 @@ inline void build_grid(const std::vector<WallDef>& walls,
 //   cx, cy      — 输入/输出：传入为 (px,py) 所在的原始 cell；返回时被改写为找到的最近可达 cell。
 //   max_radius  — 输入：搜索半径（单位：格），从 r=0 向外逐层环形扫描 (cx,cy) 的候选 cell；
 //                 找到首个含可达格的环即返回该环内欧式最近者（外层环不可能更近），
-//                 默认 8（≈200px），因为 clearance(36) > cell(25) 时膨胀带可厚达 2 格，
-//                 凹角处 1 格邻域可能全被覆盖，必须扩大半径才能找到可走格。
+//                 默认 24（≈600px，覆盖半场 / 深凹槽开口）：clearance(36) > cell(25) 时
+//                 膨胀带可厚达 2 格，凹角处 1 格邻域可能全被覆盖；若出生点塞进深凹槽，
+//                 开口可能在十几格外，必须扩大半径才搜得到起点。命中即停，正常 1~2 环
+//                 就返回，仅被完全包围的死角才会扫满，性能可接受。
 // 返回：找到可达 cell 返回 true（结果写入 cx,cy）；邻域内无任何可达 cell 返回 false。
-inline bool find_reachable_cell(float px, float py, int& cx, int& cy, int max_radius = 8) {
+inline bool find_reachable_cell(float px, float py, int& cx, int& cy, int max_radius = 24) {
     const int W = GameConfig::PATH_GRID_W;
     const int H = GameConfig::PATH_GRID_H;
 
@@ -182,28 +239,16 @@ inline bool find_reachable_cell(float px, float py, int& cx, int& cy, int max_ra
     return false;
 }
 
-// === Bresenham 视线检测（检查 walkability）===
+// === 几何视线检测 ===
+// 两端 cell 中心连线是否全程净空充足（严格，不容忍膨胀带）。
+// 替代原 Bresenham 离散采样：Bresenham 只查 cell 中心是否可走，无法保证
+// 连线段全程离墙 ≥ clearance，拉直后会在拐角切墙甚至穿薄墙。
+// 参数：x0 — 输入：起点 cell x 坐标；y0 — 输入：起点 cell y 坐标；
+//       x1 — 输入：终点 cell x 坐标；y1 — 输入：终点 cell y 坐标
+// 返回值：连线全程净空 ≥ PATH_AGENT_CLEARANCE 返回 true，否则 false
 inline bool has_line_of_sight(int x0, int y0, int x1, int y1) {
-    int dx = std::abs(x1 - x0);
-    int dy = std::abs(y1 - y0);
-    int sx = (x0 < x1) ? 1 : -1;
-    int sy = (y0 < y1) ? 1 : -1;
-    int err = dx - dy;
-
-    int cx = x0, cy = y0;
-    while (true) {
-        if (!grid[cy][cx]) return false;
-        if (cx == x1 && cy == y1) return true;
-        int e2 = 2 * err;
-        if (e2 > -dy) { 
-            err -= dy; 
-            cx += sx; 
-        }
-        if (e2 <  dx) { 
-            err += dx; 
-            cy += sy; 
-        }
-    }
+    return segment_walkable(cell_center(x0), cell_center(y0),
+                            cell_center(x1), cell_center(y1), false);
 }
 
 // === A* ===

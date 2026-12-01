@@ -352,13 +352,15 @@ int wasm_get_boss_path_count() {
     return static_cast<int>(g_boss_path_cache.size()) / 2;
 }
 
-// ========== Path grid 导出（调试用，墙=-1，可通行=0）==========
+// ========== Path grid 导出（调试用，不可通行=-1，可通行=0）==========
+// 不可通行格 = 墙体 AABB + 按 PATH_AGENT_CLEARANCE 膨胀带 + 边界一圈，前端据此标红。
+// 受 DEBUG_GRID_EXPAND 独立门控，与 DEBUG_PATH_VIS（路径黄线）解耦。
 
 static std::vector<float> g_grid_cache;
 
 EMSCRIPTEN_KEEPALIVE
 float* wasm_get_costmap_data() {
-    if constexpr (!GameConfig::DEBUG_PATH_VIS) return nullptr;
+    if constexpr (!GameConfig::DEBUG_GRID_EXPAND) return nullptr;
     g_grid_cache.clear();
     g_grid_cache.reserve(GameConfig::PATH_GRID_W * GameConfig::PATH_GRID_H);
     for (int cy = 0; cy < GameConfig::PATH_GRID_H; cy++) {

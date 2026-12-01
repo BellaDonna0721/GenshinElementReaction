@@ -4,6 +4,12 @@ import {
   HealthBarInfo, DamageNumber, WallRenderInfo, HitFx,
 } from './types.js';
 
+// 寻路网格参数：必须与 C++ 侧 GameConfig 的 PATH_CELL_SIZE / PATH_GRID_W / PATH_GRID_H 保持一致，
+// 网格白线、寻路热力图、后端 A* 三者共用同一套格子，便于观察对齐。
+const PATH_CELL_SIZE = 25;
+const PATH_GRID_W = 40;
+const PATH_GRID_H = 28;
+
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private width: number;
@@ -84,12 +90,12 @@ export class Renderer {
     // 网格
     ctx.strokeStyle = 'rgba(255,255,255,0.04)';
     ctx.lineWidth = 1;
-    for (let x = 0; x < this.width; x += 40) {
+    for (let x = 0; x < this.width; x += PATH_CELL_SIZE) {
       ctx.beginPath();
       ctx.moveTo(x, 0); ctx.lineTo(x, this.height);
       ctx.stroke();
     }
-    for (let y = 0; y < this.height; y += 40) {
+    for (let y = 0; y < this.height; y += PATH_CELL_SIZE) {
       ctx.beginPath();
       ctx.moveTo(0, y); ctx.lineTo(this.width, y);
       ctx.stroke();
@@ -837,25 +843,19 @@ export class Renderer {
     }
   }
 
-  // ===== Costmap 热力图 =====
-  // 每格 25px，代价 0→4+ 映射成透明红色色块叠在网格上
+  // ===== 膨胀格可视化 =====
+  // 后端导出的 grid 掩码：v<0 = 不可通行（墙 + 按 PATH_AGENT_CLEARANCE 膨胀带 + 边界一圈），0 = 可通行。
+  // 把不可通行格标红；墙体本身随后由 drawWalls 覆盖，因此红色只显现在膨胀带与边界上。
   private drawCostmap(ctx: CanvasRenderingContext2D, costmap: Float32Array): void {
-    const cellSize = 25;
-    const W = 40;
-    const maxCost = 4.0;  // COSTMAP_CLOSE = 4.0
+    const cellSize = PATH_CELL_SIZE;
+    const W = PATH_GRID_W;
 
-    for (let cy = 0; cy < 28; cy++) {
+    ctx.fillStyle = 'rgba(255, 60, 60, 0.32)';
+    for (let cy = 0; cy < PATH_GRID_H; cy++) {
       for (let cx = 0; cx < W; cx++) {
-        const idx = cy * W + cx;
-        const v = costmap[idx];
-        if (v < 0) continue;  // 墙，由 drawWalls 画
-        if (v <= 0.01) continue;  // 无代价，不画
-
-        // 代价 → alpha：离墙越近越红
-        const t = Math.min(1, v / maxCost);
-        const alpha = t * 0.35;  // 最大 35% 透明红
-        ctx.fillStyle = `rgba(255, 80, 80, ${alpha.toFixed(3)})`;
-        ctx.fillRect(cx * cellSize, cy * cellSize, cellSize, cellSize);
+        if (costmap[cy * W + cx] < 0) {
+          ctx.fillRect(cx * cellSize, cy * cellSize, cellSize, cellSize);
+        }
       }
     }
   }
