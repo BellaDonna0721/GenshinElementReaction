@@ -548,7 +548,7 @@ async function enterTraining(): Promise<void> {
 // 从 levels.json 加载关卡数据并传入 wasm
 async function loadLevels(): Promise<void> {
   try {
-    const resp = await fetch('levels/boss.json');
+    const resp = await fetch('levels/levels.json');
     if (!resp.ok) throw new Error('关卡文件加载失败');
     const text = await resp.text();
     const bytes = new TextEncoder().encode(text);

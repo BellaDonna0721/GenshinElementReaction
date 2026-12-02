@@ -50,5 +50,7 @@ private:
     void update_chase_behavior(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
                                const Transform* pt, float dir_x, float dir_y,
                                ObstacleContact* oc);
-    void update_flee_behavior(Velocity* v, float dir_x, float dir_y);
+    // 逃跑核心（Boss Flee 态用，复用 PathFollowAI 寻路 + 平滑转向）
+    void update_flee_behavior(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
+                              const Transform* pt, float dir_x, float dir_y, ObstacleContact* oc);
 };

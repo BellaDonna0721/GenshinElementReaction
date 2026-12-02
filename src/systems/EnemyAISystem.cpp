@@ -93,6 +93,96 @@ void pick_patrol_target(float self_x, float self_y, float home_x, float home_y,
     out_y = home_y;
 }
 
+// ===== Flee 逃跑参数 =====
+constexpr float FLEE_TARGET_DIST         = 220.0f;  // 候选目标点距自身的距离（像素）
+constexpr int   FLEE_CANDIDATE_N         = 9;       // 候选方向数（主轴 + 8 个偏转，覆盖整圆）
+constexpr float FLEE_ANGLE_STEP          = std::numbers::pi_v<float> * 2.0f / static_cast<float>(FLEE_CANDIDATE_N);
+constexpr float FLEE_HIDE_WEIGHT         = 1.0f;    // 断视线（玩家看不到目标）的额外权重（按目标距离折算）
+constexpr float FLEE_REPATH_CD           = 1.5f;   // 逃跑重选目标的最小间隔（秒），节流 + 防抖动
+constexpr float FLEE_BLOCKED_REPATH_DLY  = 0.08f;   // 撞墙后缩短到多久重新选逃路（给滑墙留反应时间，同时限频）
+
+// 函数功能：在远离玩家的方向上整圆采样候选目标点，选出"可达且距玩家最远、优先断视线"的逃跑目标
+// 参数：self_x/self_y — 输入：自身世界坐标；player_x/player_y — 输入：玩家世界坐标；
+//       out_x/out_y — 输出：选中的逃跑目标点世界坐标
+// 返回值：找到可达候选返回 true；全部不可达返回 false（调用方回退到纯 flee + 贴墙滑动）
+bool pick_flee_target(float self_x, float self_y, float player_x, float player_y,
+                      float& out_x, float& out_y) {
+    float dx = self_x - player_x;
+    float dy = self_y - player_y;
+    float d = std::sqrt(dx * dx + dy * dy);
+    if (d < 0.001f) { dx = 1.0f; dy = 0.0f; }  // 重合兜底：朝 +x 跑
+    float base_angle = std::atan2(dy, dx);
+
+    float best_score = -1e18f;
+    bool  found = false;
+    for (int i = 0; i < FLEE_CANDIDATE_N; i++) {
+        float ang = base_angle + static_cast<float>(i) * FLEE_ANGLE_STEP;
+        float cand_x = self_x + std::cos(ang) * FLEE_TARGET_DIST;
+        float cand_y = self_y + std::sin(ang) * FLEE_TARGET_DIST;
+        if (!PathFinder::point_in_world(cand_x, cand_y)) continue;
+        // 自身到候选必须可走（allow_blocked_start：容忍自身处于膨胀带）
+        if (!PathFinder::segment_walkable(self_x, self_y, cand_x, cand_y, true)) continue;
+        // 打分 = 到玩家的欧氏距离；断视线（玩家看不到目标）额外加分，倾向躲到墙后当掩体
+        float pdx = cand_x - player_x, pdy = cand_y - player_y;
+        float score = std::sqrt(pdx * pdx + pdy * pdy);
+        if (!PathFinder::segment_walkable(player_x, player_y, cand_x, cand_y, false)) {
+            score += FLEE_HIDE_WEIGHT * FLEE_TARGET_DIST;
+        }
+        if (score > best_score) { best_score = score; out_x = cand_x; out_y = cand_y; found = true; }
+    }
+    return found;
+}
+
+// 函数功能：沿 PathFollowAI 当前路径前瞻选点 + 贴墙滑动 + 平滑转向，最终写入单位速度方向（Chase/Flee 共用）
+// 参数：dt — 输入：帧时间；t — 输入：自身 Transform；v — 输出：速度（写入单位方向）；
+//       pf — 输入/输出：路径跟随组件；fallback_x/fallback_y — 输入：路径为空/走完时的兜底单位方向；
+//       oc — 输入/输出：撞墙反馈（消费 block_push 后清零，blocked 标志由外层帧末消费）
+// 返回值：无
+void follow_path_smooth(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
+                        float fallback_x, float fallback_y, ObstacleContact* oc) {
+    // === 选目标方向 ===
+    float tx, ty;
+    float desired_x, desired_y;
+    if (pick_steer_target(*pf, t->x, t->y, pf->path_index, tx, ty)) {
+        float dx = tx - t->x, dy = ty - t->y;
+        float d = std::sqrt(dx * dx + dy * dy);
+        if (d > 0.001f) { desired_x = dx / d; desired_y = dy / d; }
+        else             { desired_x = fallback_x; desired_y = fallback_y; }
+    } else {
+        desired_x = fallback_x;  // 路径走完 / 无路径 → 兜底方向
+        desired_y = fallback_y;
+    }
+
+    // === 贴墙轻量滑动 ===
+    if (oc->blocked) {
+        float plen = std::sqrt(oc->block_push_x * oc->block_push_x +
+                               oc->block_push_y * oc->block_push_y);
+        if (plen > 0.001f) {
+            desired_x += (oc->block_push_x / plen) * PATH_PUSH_BASE;
+            desired_y += (oc->block_push_y / plen) * PATH_PUSH_BASE;
+        }
+        oc->block_push_x = 0.0f;
+        oc->block_push_y = 0.0f;
+    }
+    float dl = std::sqrt(desired_x * desired_x + desired_y * desired_y);
+    if (dl > 0.001f) { desired_x /= dl; desired_y /= dl; }
+
+    // === 平滑航向（帧率无关指数插值）→ 写速度 ===
+    float blend = 1.0f - std::exp(-PATH_TURN_RATE * dt);
+    pf->heading_x = pf->heading_x * (1.0f - blend) + desired_x * blend;
+    pf->heading_y = pf->heading_y * (1.0f - blend) + desired_y * blend;
+    float hl = std::sqrt(pf->heading_x * pf->heading_x + pf->heading_y * pf->heading_y);
+    if (hl > 0.001f) {
+        v->vx = pf->heading_x / hl;
+        v->vy = pf->heading_y / hl;
+    } else {
+        v->vx = desired_x;
+        v->vy = desired_y;
+        pf->heading_x = desired_x;
+        pf->heading_y = desired_y;
+    }
+}
+
 }  // namespace
 
 // =====================================================================
@@ -208,8 +298,8 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
                 update_chase_behavior(dt, t, v, pf, pt, dir_x, dir_y, oc);
                 break;
             case AIState::Flee:
-                v->speed_mult = 1.2f;  // 逃跑 1.2 倍速：倍率走速度字段，方向保持归一化
-                update_flee_behavior(v, dir_x, dir_y);
+                v->speed_mult = 1.5f;  // 逃跑 1.5 倍速：倍率走速度字段，方向保持归一化
+                update_flee_behavior(dt, t, v, pf, pt, dir_x, dir_y, oc);
                 break;
             default:
                 sm->state = AIState::Patrol;
@@ -259,6 +349,7 @@ void EnemyAISystem::decide_state_transition(StateMachineAI* sm, const EnemyAI* a
     if (hp_ratio < sm->flee_hp_ratio && sm->state != AIState::Flee && dist < ai->alert_radius) {
         sm->state = AIState::Flee;
         pf->path.clear();
+        pf->repath_timer = 0.0f;  // 首帧立即选逃跑目标 + 寻路（不清 heading，继承朝向平滑转过去）
         return;
     }
 
@@ -316,7 +407,7 @@ void EnemyAISystem::update_patrol_behavior(float dt, Transform* t, Velocity* v, 
             float uy = oc->block_push_y / plen;
             pc->target_x = t->x + ux * PATROL_WALL_AVOID_DIST;
             pc->target_y = t->y + uy * PATROL_WALL_AVOID_DIST;
-            pc->patrol_timer = pc->patrol_interval;  // 推开后走满一个周期再随机
+            pc->patrol_timer = pc->patrol_interval * 0.5f;  // 推开后走满半个周期再随机
         }
         oc->block_push_x = 0.0f;
         oc->block_push_y = 0.0f;
@@ -373,84 +464,44 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
 
         pf->path.clear();
         pf->path_index = 0;
-        if (PathFinder::find_path(t->x, t->y, pt->x, pt->y, pf->path)) {
-            // 保留进度：吸附到离当前位置最近的、可达的航点
-            int best = 0;
-            float best_d2 = 1e18f;
-            for (int i = 0; i < static_cast<int>(pf->path.size()); i++) {
-                float wx = PathFinder::cell_center(pf->path[i].first);
-                float wy = PathFinder::cell_center(pf->path[i].second);
-                if (!PathFinder::segment_walkable(t->x, t->y, wx, wy, true)) continue;
-                float dx = wx - t->x, dy = wy - t->y;
-                float d2 = dx * dx + dy * dy;
-                if (d2 < best_d2) { best_d2 = d2; best = i; }
-            }
-            pf->path_index = best;
-        }
-        // 寻路失败：保持 path 为空，落到直奔玩家兜底，且受 CD 节流不再每帧死算
+        PathFinder::find_path(t->x, t->y, pt->x, pt->y, pf->path);
     }
 
-    // === 选目标方向 ===
-    float tx, ty;
-    float desired_x, desired_y;
-    if (pick_steer_target(*pf, t->x, t->y, pf->path_index, tx, ty)) {
-        float dx = tx - t->x, dy = ty - t->y;
-        float d = std::sqrt(dx * dx + dy * dy);
-        if (d > 0.001f) { 
-            desired_x = dx / d; 
-            desired_y = dy / d; 
-        }
-        else{ 
-            desired_x = dir_x;  
-            desired_y = dir_y; 
-        }
-    } 
-    else {
-        desired_x = dir_x;  // 路径走完 / 无路径 → 直奔玩家
-        desired_y = dir_y;
-    }
-
-    // === 贴墙轻量滑动 ===
-    if (oc->blocked) {
-        float plen = std::sqrt(oc->block_push_x * oc->block_push_x +
-                               oc->block_push_y * oc->block_push_y);
-        if (plen > 0.001f) {
-            desired_x += (oc->block_push_x / plen) * PATH_PUSH_BASE;
-            desired_y += (oc->block_push_y / plen) * PATH_PUSH_BASE;
-        }
-        oc->block_push_x = 0.0f;
-        oc->block_push_y = 0.0f;
-    }
-    float dl = std::sqrt(desired_x * desired_x + desired_y * desired_y);
-    if (dl > 0.001f) { 
-        desired_x /= dl; 
-        desired_y /= dl; 
-    }
-
-    // === 平滑航向（帧率无关指数插值）→ 写速度 ===
-    float blend = 1.0f - std::exp(-PATH_TURN_RATE * dt);
-    pf->heading_x = pf->heading_x * (1.0f - blend) + desired_x * blend;
-    pf->heading_y = pf->heading_y * (1.0f - blend) + desired_y * blend;
-    float hl = std::sqrt(pf->heading_x * pf->heading_x + pf->heading_y * pf->heading_y);
-    if (hl > 0.001f) {
-        v->vx = pf->heading_x / hl;
-        v->vy = pf->heading_y / hl;
-    } else {
-        v->vx = desired_x;
-        v->vy = desired_y;
-        pf->heading_x = desired_x;
-        pf->heading_y = desired_y;
-    }
+    // 沿路径平滑追击；路径空/走完时兜底直奔玩家（方向 + 倍率分离，倍率由调用方写入 speed_mult）
+    follow_path_smooth(dt, t, v, pf, dir_x, dir_y, oc);
 }
 
 // =====================================================================
-//  阶段3 · Flee 行为：朝玩家反方向跑
+//  阶段3 · Flee 行为：选远离玩家的可达目标点 → A* 寻路 → 沿路径平滑逃跑
 //  只算速度，不改 state（无玩家 / 跑远回 Patrol 的转换已在 decide_state_transition 处理）
+//  与 Chase 共用 follow_path_smooth（前瞻选点 + 贴墙滑动 + 平滑航向），解决"生硬甩头"和"持续撞墙"：
+//    · heading 不清零 → 转向平滑过渡
+//    · pick_flee_target 整圆采样 + 可达校验 → 逃路天生绕墙，不再径向顶墙
+//    · 撞墙缩短重选冷却 + 贴墙滑动兜底 → 墙角不再死锁
+//  1.2 倍速由调用方写入 v->speed_mult
 // =====================================================================
-void EnemyAISystem::update_flee_behavior(Velocity* v, float dir_x, float dir_y) {
-    // 朝玩家反方向跑（方向归一化；1.2 倍速由调用方写入 speed_mult）
-    v->vx = -dir_x;
-    v->vy = -dir_y;
+void EnemyAISystem::update_flee_behavior(float dt, Transform* t, Velocity* v,
+                                         PathFollowAI* pf, const Transform* pt,
+                                         float dir_x, float dir_y, ObstacleContact* oc) {
+    // === 重选/重算触发：冷却到期、撞墙（逃路不通）、或路径已空（刚进入/刚走完）===
+    pf->repath_timer -= dt;
+    if (oc->blocked && pf->repath_timer > FLEE_BLOCKED_REPATH_DLY) {
+        pf->repath_timer = FLEE_BLOCKED_REPATH_DLY;  // 撞墙后尽快重选，但限频避免每帧 A*
+    }
+    bool need_path = (pf->repath_timer <= 0.0f) || pf->path.empty();
+    if (need_path && pt) {
+        pf->repath_timer = FLEE_REPATH_CD;
+        float tx, ty;
+        // 选一个远离玩家、可达、优先断视线的目标点；失败则保留旧路径，下一拍由兜底纯 flee 滑行
+        if (pick_flee_target(t->x, t->y, pt->x, pt->y, tx, ty)) {
+            if (PathFinder::find_path(t->x, t->y, tx, ty, pf->path)) {
+                pf->path_index = 0;
+            }
+        }
+    }
+
+    // 沿路径平滑逃跑；路径空/走完时兜底朝玩家反方向
+    follow_path_smooth(dt, t, v, pf, -dir_x, -dir_y, oc);
 }
 
 

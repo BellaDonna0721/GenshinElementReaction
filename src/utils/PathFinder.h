@@ -346,15 +346,13 @@ inline bool find_path(float sx, float sy, float ex, float ey,
 
     if (!found) return false;
 
-    // 回溯路径
+    // 回溯路径：从终点沿 parent 回溯收集 → reverse。
     std::vector<std::pair<short, short>> path_rev;
     int cur = ecy * W + ecx;
     while (cur != -1) {
         path_rev.push_back({static_cast<short>(cur % W), static_cast<short>(cur / W)});
         cur = parent[cur];
     }
-    if (path_rev.empty() || path_rev.back().first != scx || path_rev.back().second != scy)
-        path_rev.push_back({static_cast<short>(scx), static_cast<short>(scy)});
     std::reverse(path_rev.begin(), path_rev.end());
 
     // === 路径简化：视线检测 + 方向一致性 ===

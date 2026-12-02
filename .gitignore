@@ -22,3 +22,9 @@ Thumbs.db
 dev/
 
 .trae/
+
+# —— 截图 / 临时产物 ——
+.screenshots/
+
+# —— 个人调试文档——
+debug手册.md
