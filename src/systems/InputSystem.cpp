@@ -86,51 +86,15 @@ void InputSystem::update(World& world, float dt) {
 void InputSystem::fire(World& world, float from_x, float from_y, float dir_x, float dir_y,
                        ElementType elem, ElementStrength strength, GameState* gs,
                        const PlayerStats* ps) {
-    Entity e = g_bullet_pool.acquire();
-    if (e == INVALID_ENTITY) return;
-
-    // 子弹颜色统一用元素颜色
-    ElementColor bc = get_element_color(elem);
-
-    // ECS 化装配
-    Transform tform;
-    tform.x = from_x + dir_x * 28.0f;
-    tform.y = from_y + dir_y * 28.0f;
-    world.add_component<Transform>(e, tform);
-
-    Velocity vel;
-    vel.vx    = dir_x;
-    vel.vy    = dir_y;
-    vel.speed = 520.0f;
-    world.add_component<Velocity>(e, vel);
-
-    Lifetime life;
-    life.remaining = 2.5f;
-    world.add_component<Lifetime>(e, life);
-
     // 子弹伤害 = 基础伤害（base 配置）× 攻击增益倍率（玩家 PlayerStats，AttackUp 累乘）
     float base_damage = (gs ? gs->base.bullet_base_damage : 10.0f)
                       * (ps ? ps->atk_dmg_mult : 1.0f);
 
-    ElementPayload payload;
-    payload.element     = elem;
-    payload.strength    = strength;
-    payload.base_damage = base_damage;
-    world.add_component<ElementPayload>(e, payload);
+    // 子弹颜色统一用元素颜色
+    ElementColor bc = get_element_color(elem);
 
-    SphereCollider col;
-    col.radius = 6.0f;
-    world.add_component<SphereCollider>(e, col);
-
-    IdentityTag bid;
-    bid.identity_type = Identity::Bullet;
-    world.add_component<IdentityTag>(e, bid);
-
-    RenderInfo ri;
-    ri.radius      = 6.0f;
-    ri.color_r     = bc.r;   // 子弹颜色=元素颜色（火=红/水=深蓝/雷=紫…）
-    ri.color_g     = bc.g;
-    ri.color_b     = bc.b;
-    ri.color_a     = 255;
-    world.add_component<RenderInfo>(e, ri);
+    // 走公共子弹工厂：玩家阵营、出生偏移 28px、速度 520
+    spawn_bullet(world, from_x, from_y, dir_x, dir_y, 28.0f,
+                     520.0f, base_damage, elem, strength,
+                     bc.r, bc.g, bc.b, Faction::Player);
 }

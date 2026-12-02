@@ -224,10 +224,18 @@ void CollisionSystem::update(World& world, float dt) {
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
     if (!hit_queue) return;
 
+    // 玩家碰撞体（敌方子弹命中判定用，循环外取一次）
+    Transform* player_t = (player != INVALID_ENTITY) ? world.get_component<Transform>(player) : nullptr;
+    SphereCollider* player_col = (player != INVALID_ENTITY) ? world.get_component<SphereCollider>(player) : nullptr;
+
     for (auto b : bullets) {
         auto* bt = world.get_component<Transform>(b);
         auto* bc = world.get_component<SphereCollider>(b);
         if (!bt || !bc) continue;
+
+        // 按阵营互斥分流：玩家阵营弹只打敌人，敌方阵营弹只打玩家，从结构上消除自伤/友伤
+        IdentityTag* bid = world.get_component<IdentityTag>(b);
+        Faction bf = bid ? bid->faction : Faction::Player;
 
         HitEventQueue::HitEvent ev;
         ev.aggressor = b;
@@ -236,23 +244,37 @@ void CollisionSystem::update(World& world, float dt) {
         ev.y         = bt->y;
         bool hit = false;
 
-        // 先检测命中敌人
-        for (auto en : enemies) {
-            auto* et = world.get_component<Transform>(en);
-            auto* ec = world.get_component<SphereCollider>(en);
-            if (!et || !ec) continue;
-            float dx = bt->x - et->x;
-            float dy = bt->y - et->y;
-            float r  = bc->radius + ec->radius;
-            if (dx*dx + dy*dy <= r * r) {
-                ev.type   = HitEventQueue::Type::BulletHitEnemy;
-                ev.victim = en;
-                hit = true;
-                break;  // 一颗子弹只命中第一个敌人
+        if (bf == Faction::Player) {
+            // 玩家阵营子弹：检测命中敌人
+            for (auto en : enemies) {
+                auto* et = world.get_component<Transform>(en);
+                auto* ec = world.get_component<SphereCollider>(en);
+                if (!et || !ec) continue;
+                float dx = bt->x - et->x;
+                float dy = bt->y - et->y;
+                float r  = bc->radius + ec->radius;
+                if (dx*dx + dy*dy <= r * r) {
+                    ev.type   = HitEventQueue::Type::BulletHitEnemy;
+                    ev.victim = en;
+                    hit = true;
+                    break;  // 一颗子弹只命中第一个敌人
+                }
+            }
+        } else {
+            // 敌方阵营子弹：检测命中玩家（不命中敌人，避免友伤）
+            if (player_t && player_col) {
+                float dx = bt->x - player_t->x;
+                float dy = bt->y - player_t->y;
+                float r  = bc->radius + player_col->radius;
+                if (dx*dx + dy*dy <= r * r) {
+                    ev.type   = HitEventQueue::Type::BulletHitPlayer;
+                    ev.victim = player;
+                    hit = true;
+                }
             }
         }
 
-        // 未命中敌人 → 检测撞墙
+        // 未命中目标 → 检测撞墙（双方阵营通用）
         if (!hit) {
             for (auto w : walls) {
                 auto* wt = world.get_component<Transform>(w);

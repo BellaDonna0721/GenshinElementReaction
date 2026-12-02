@@ -14,7 +14,7 @@
 //  消费方（按流水线顺序）：
 //    1. PickupSystem —— 读 PlayerTouchPickup，执行道具效果并销毁道具
 //    2. ElementReactionSystem —— 读 BulletHitEnemy 写 ElementStatus.pending（含 ICD）
-//    3. DamageSystem —— 读 EnemyTouchPlayer，冷却就绪则写 DamageQueue（接触伤害）
+//    3. DamageSystem —— 读 EnemyTouchPlayer（接触伤害）与 BulletHitPlayer（敌方子弹伤害），写 DamageQueue
 //    4. OutputSystem —— 读 BulletHit* 生成命中/撞墙特效、归池子弹；最后清空队列
 //
 //  生命周期：OutputSystem 帧末消费后 clear，CollisionSystem 下帧重新写入。
@@ -22,8 +22,9 @@
 
 struct HitEventQueue {
     enum class Type : uint8_t {
-        BulletHitEnemy,   // 子弹命中敌人：aggressor=子弹, victim=敌人
+        BulletHitEnemy,   // 玩家阵营子弹命中敌人：aggressor=子弹, victim=敌人
         BulletHitWall,    // 子弹撞墙：  aggressor=子弹, victim=INVALID_ENTITY
+        BulletHitPlayer,  // 敌方阵营子弹命中玩家：aggressor=子弹, victim=玩家
         EnemyTouchPlayer, // 敌人接触玩家：aggressor=敌人, victim=玩家
         PlayerTouchPickup,// 玩家接触道具：aggressor=玩家, victim=道具
     };

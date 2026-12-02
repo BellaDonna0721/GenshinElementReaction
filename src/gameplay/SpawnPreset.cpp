@@ -15,6 +15,7 @@
 #include "../components/PathFollowAI.h"
 #include "../components/ObstacleContact.h"
 #include "../components/AttackCooldown.h"
+#include "../components/RangedAttack.h"
 #include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
 
@@ -77,9 +78,10 @@ Entity spawn_player(World& world, float x, float y) {
     col.radius = 22.0f;
     world.add_component<SphereCollider>(e, col);
 
-    // 7. 逻辑身份
+    // 7. 逻辑身份 + 阵营
     IdentityTag id;
     id.identity_type = Identity::Player;
+    id.faction       = Faction::Player;
     world.add_component<IdentityTag>(e, id);
 
     // 8. 血量（预留：当前没有系统对玩家造成伤害，组件就位便于未来扩展）
@@ -140,9 +142,10 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     col.radius = preset.radius;
     world.add_component<SphereCollider>(e, col);
 
-    // 6. 逻辑身份（Enemy）
+    // 6. 逻辑身份 + 阵营（Enemy）
     IdentityTag id;
     id.identity_type = Identity::Enemy;
+    id.faction       = Faction::Enemy;
     world.add_component<IdentityTag>(e, id);
 
     // 7. 血量（按预设配置）
@@ -186,6 +189,19 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
 
         PathFollowAI pf;  // A* 寻路追击执行器
         world.add_component<PathFollowAI>(e, pf);
+    }
+
+    // 10b. 远程射击组件（仅 can_ranged_attack 时挂载；当前 Boss 用）
+    //      子弹元素取预设自身元素（仅作颜色与伤害数字着色，本期不给玩家挂元素）
+    if (preset.can_ranged_attack) {
+        RangedAttack ra;
+        ra.cooldown  = preset.ranged_cooldown;
+        ra.damage    = preset.ranged_damage;
+        ra.speed     = preset.ranged_speed;
+        ra.range     = preset.ranged_range;
+        ra.element   = preset.element;
+        ra.remaining = 0.0f;  // 初始就绪
+        world.add_component<RangedAttack>(e, ra);
     }
 
     // 11. 挂载障碍接触反馈组件（CollisionSystem 写，AI 系统消费，与行为类型无关）

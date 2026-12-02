@@ -223,7 +223,8 @@ void OutputSystem::update(World& world, float dt) {
         for (const auto& ev : hit_queue->events) {
             // 仅子弹事件生成特效 + 归池；接触类事件（敌人/道具）无子弹，跳过
             if (ev.type != HitEventQueue::Type::BulletHitEnemy &&
-                ev.type != HitEventQueue::Type::BulletHitWall) continue;
+                ev.type != HitEventQueue::Type::BulletHitWall &&
+                ev.type != HitEventQueue::Type::BulletHitPlayer) continue;
 
             ElementPayload* payload = world.get_component<ElementPayload>(ev.aggressor);
             if (!payload) continue;  // 无 payload 的子弹不生成特效
@@ -239,14 +240,14 @@ void OutputSystem::update(World& world, float dt) {
                 fx.hit_type = 1;  // 撞墙火花
                 fx.scale = 1.0f;
             } else {
-                fx.hit_type = 0;  // 命中敌人
-                // 尺寸系数：按敌人渲染半径自适应（20px 为基准 1.0）
+                fx.hit_type = 0;  // 命中实体（敌人 / 玩家）
+                // 尺寸系数：按承受方渲染半径自适应（20px 为基准 1.0）
                 RenderInfo* eri = world.get_component<RenderInfo>(ev.victim);
                 fx.scale = eri ? (eri->radius / 20.0f) : 1.0f;
             }
             fx_queue->items.push_back(fx);
 
-            // 归池命中的子弹（命中敌人或撞墙都归池）
+            // 归池命中的子弹（命中敌人 / 玩家 / 撞墙都归池）
             release_bullet_entity(world, ev.aggressor);
         }
         hit_queue->events.clear();  // 消费完清空，供下帧 CollisionSystem 重写

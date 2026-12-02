@@ -26,6 +26,7 @@ struct PatrolAI;
 struct PathFollowAI;
 struct ObstacleContact;
 struct Health;
+struct RangedAttack;
 
 class EnemyAISystem : public System {
 public:
@@ -53,4 +54,8 @@ private:
     // 逃跑核心（Boss Flee 态用，复用 PathFollowAI 寻路 + 平滑转向）
     void update_flee_behavior(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
                               const Transform* pt, float dir_x, float dir_y, ObstacleContact* oc);
+    // 远程射击（Chase 态用，RangedAttack 组件驱动）：递减冷却，就绪且玩家在射程内则朝玩家发射
+    void try_ranged_attack(World& world, Entity self, RangedAttack* ra,
+                           const Transform* t, const Transform* pt,
+                           float dist, float dir_x, float dir_y, float dt);
 };

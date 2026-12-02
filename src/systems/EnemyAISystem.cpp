@@ -10,9 +10,13 @@
 #include "../components/Health.h"
 #include "../components/IdentityTag.h"
 #include "../components/ElementStatus.h"
+#include "../components/RangedAttack.h"
+#include "../components/SphereCollider.h"
+#include "../gameplay/BulletPool.h"
 #include "../utils/GameConfig.h"
 #include "../utils/Random.h"
 #include "../utils/PathFinder.h"
+#include "../utils/ElementColor.h"
 #include <cmath>
 #include <numbers>
 
@@ -259,6 +263,7 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
         auto* pf  = world.get_component<PathFollowAI>(e);
         auto* hp  = world.get_component<Health>(e);
         auto* oc  = world.get_component<ObstacleContact>(e);
+        auto* ra  = world.get_component<RangedAttack>(e);  // 仅 Boss 挂载，其他敌人为 nullptr
 
         // 冻结时停止一切行动
         auto* es = world.get_component<ElementStatus>(e);
@@ -296,6 +301,8 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
                 break;
             case AIState::Chase:
                 update_chase_behavior(dt, t, v, pf, pt, dir_x, dir_y, oc);
+                // 追击态远程射击：仅在 Chase 递减冷却与触发，Patrol/Flee 不射击
+                try_ranged_attack(world, e, ra, t, pt, dist, dir_x, dir_y, dt);
                 break;
             case AIState::Flee:
                 v->speed_mult = 1.5f;  // 逃跑 1.5 倍速：倍率走速度字段，方向保持归一化
@@ -314,7 +321,7 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
 }
 
 // =====================================================================
-//  阶段1：集中决定状态转换（含 entry 动作）
+// 集中决定状态转换（含 entry 动作）
 //
 //  判断顺序与原代码一致（保证行为等价）：
 //    1. 无玩家       → Chase/Flee 回 Patrol
@@ -502,6 +509,39 @@ void EnemyAISystem::update_flee_behavior(float dt, Transform* t, Velocity* v,
 
     // 沿路径平滑逃跑；路径空/走完时兜底朝玩家反方向
     follow_path_smooth(dt, t, v, pf, -dir_x, -dir_y, oc);
+}
+
+// =====================================================================
+//  远程射击（Chase 态）：递减冷却，就绪且玩家在射程内则朝玩家发射一颗子弹。
+//  仅本函数消费 RangedAttack，冻结时调用方已 continue 跳过，故不会射击。
+//  子弹走公共工厂 spawn_projectile（敌方阵营），命中链路由 Collision/Damage/Output 复用。
+// =====================================================================
+void EnemyAISystem::try_ranged_attack(World& world, Entity self, RangedAttack* ra,
+                                      const Transform* t, const Transform* pt,
+                                      float dist, float dir_x, float dir_y, float dt) {
+    if (!ra || !pt) return;
+
+    // 仅追击态递减与触发（调用方保证只在 Chase 调用）
+    if (ra->remaining > 0.0f) {
+        ra->remaining -= dt;
+        if (ra->remaining > 0.0f) return;
+    }
+
+    // 超出射程不射击（玩家跑远时停火，避免无意义消耗池容量）
+    if (dist > ra->range) return;
+
+    // 出生点偏移到自身碰撞箱外侧，避免首帧自碰撞
+    const SphereCollider* col = world.get_component<SphereCollider>(self);
+    float spawn_offset = col ? (col->radius + 4.0f) : 36.0f;
+
+    // 子弹颜色 = 自身元素色（元素取预设，仅着色用）
+    ElementColor bc = get_element_color(ra->element);
+    spawn_bullet(world, t->x, t->y, dir_x, dir_y, spawn_offset,
+                     ra->speed, ra->damage,
+                     ra->element, ElementStrength::Weak,
+                     bc.r, bc.g, bc.b, Faction::Enemy);
+
+    ra->remaining = ra->cooldown;  // 重置射击节拍
 }
 
 

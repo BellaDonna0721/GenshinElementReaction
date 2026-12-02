@@ -5,6 +5,7 @@
 #include "../components/EnemyAI.h"
 #include "../components/ElementStatus.h"
 #include "../components/AttackCooldown.h"
+#include "../components/ElementPayload.h"
 #include "../components/PlayerStats.h"
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/DamageNumberQueue.h"
@@ -71,6 +72,22 @@ void DamageSystem::update(World& world, float dt) {
                 ecd->remaining = ecd->duration;  // 重置攻击冷却
                 break;  // 一帧只受一次接触伤害
             }
+        }
+
+        // 敌方子弹命中玩家：读子弹载荷伤害写入 DamageQueue。
+        // 无敌帧 / 护盾 / 飘字 / 死亡判定由下方 DamageQueue 统一循环复用处理，此处只入队。
+        for (const auto& ev : hit_queue->events) {
+            if (ev.type != HitEventQueue::Type::BulletHitPlayer) continue;
+            ElementPayload* payload = world.get_component<ElementPayload>(ev.aggressor);
+            if (!payload) continue;
+
+            DamageQueue::DamageEvent dev;
+            dev.target   = ev.victim;     // 玩家
+            dev.source   = ev.aggressor;  // 命中的子弹
+            dev.amount   = payload->base_damage;
+            dev.element  = payload->element;
+            dev.reaction = ReactionType::None;
+            queue->events.push_back(dev);
         }
     }
 

@@ -43,6 +43,13 @@ struct EnemyPreset {
 
     // —— 巡逻领地半径（通用：小怪 / Boss Patrol 态共用，放入 PatrolAI::leash_radius）——
     float       leash_radius    = 200.0f; // 目标点不得超出出生点此范围，防止无界漂移
+
+    // —— 远程射击配置（仅 can_ranged_attack=true 时 spawn 挂载 RangedAttack 组件；当前 Boss 用）——
+    bool        can_ranged_attack = false; // 是否启用远程射击
+    float       ranged_cooldown   = 1.2f;  // 射击间隔（秒）
+    float       ranged_damage     = 15.0f; // 单发基础伤害
+    float       ranged_speed      = 360.0f;// 子弹速度（像素/秒）
+    float       ranged_range      = 320.0f;// 射程：玩家超出此距离不射击
 };
 
 // ========== 内置常用敌人预设（元素量/时长 100% 按原神模型统一查表，别手填 decay_rate！） ==========
@@ -135,6 +142,11 @@ inline const EnemyPreset ENEMY_BOSS = {
     100.0f,                     // patrol_radius：巡逻半径
     0.25f,                      // flee_hp_ratio：血量比例低于此值逃跑
     400.0f,                     // leash_radius：领地半径（Boss 警戒范围大，匹配其活动空间）
+    true,                       // can_ranged_attack：启用远程射击（Chase 态向玩家发射子弹）
+    1.2f,                       // ranged_cooldown：射击间隔（秒）
+    15.0f,                      // ranged_damage：单发基础伤害
+    360.0f,                     // ranged_speed：子弹速度（像素/秒）
+    300.0f,                     // ranged_range：射程（玩家超出此距离不射击）
 };
 
 // 生成玩家实体

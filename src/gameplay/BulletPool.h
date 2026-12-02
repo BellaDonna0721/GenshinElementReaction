@@ -1,6 +1,9 @@
 #pragma once
 #include "../core/World.h"
+#include "../utils/ElementType.h"
+#include "../components/IdentityTag.h"
 #include <vector>
+#include <cstdint>
 
 // 子弹对象池：预分配一批实体 ID
 class BulletPool {
@@ -30,3 +33,18 @@ extern BulletPool g_bullet_pool;  // 全局子弹池实例（InputSystem acquire
 //   - 池子成员：移除全部子弹组件 + pool.release（友元内部调用）
 //   - 非池子成员(fallback)：直接 world.destroy_entity
 void release_bullet_entity(World& world, Entity e);
+
+// 所有子弹的唯一生成入口：从对象池取实体并全量装配组件。
+// 收敛生成入口保证对象池复用时不会继承旧 owner/阵营/颜色等脏数据。
+// 函数功能：生成一颗子弹并装配 Transform/Velocity/Lifetime/ElementPayload/SphereCollider/IdentityTag/RenderInfo
+// 参数：world — 世界；from_x/from_y — 发射点世界坐标；dir_x/dir_y — 单位飞行方向；
+//       spawn_offset — 出生点沿方向的偏移量（避免出生即与发射者碰撞箱重叠）；
+//       speed — 子弹速度（像素/秒）；damage — 单发基础伤害；
+//       elem/strength — 元素载荷（None 即无元素）；r/g/b — 子弹渲染颜色；
+//       faction — 阵营（决定命中哪一方：Player→命中敌人，Enemy→命中玩家）
+// 返回值：装配好的子弹实体；池满返回 INVALID_ENTITY
+Entity spawn_bullet(World& world, float from_x, float from_y,
+                        float dir_x, float dir_y, float spawn_offset,
+                        float speed, float damage,
+                        ElementType elem, ElementStrength strength,
+                        uint8_t r, uint8_t g, uint8_t b, Faction faction);
