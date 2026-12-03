@@ -23,7 +23,7 @@ std::vector<LevelConfig> parse_levels_json(const std::string& text) {
     for (const auto& jl : root) {
         LevelConfig cfg;
         cfg.level_id = jl.value("level_id", 0);
-        cfg.is_boss  = jl.value("is_boss", false);
+        cfg.is_getbuff = jl.value("is_getbuff", false);
 
         // 玩家出生点（归一化 → 像素）
         if (jl.contains("player_spawn")) {

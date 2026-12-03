@@ -36,7 +36,7 @@
       display: block;
       width: 240px;
       padding: 14px 20px;
-      margin: 10px 0;
+      margin: 10px auto;  /* 左右 auto：block 按钮在非 flex 父容器（如暂停面板）中也能水平居中 */
       background: rgba(40, 40, 70, 0.6);
       color: #ddd;
       border: 1px solid #555;
@@ -116,23 +116,51 @@
       display: block;
       cursor: crosshair;
     }
-    .game-controls {
-      margin-top: 10px;
-      display: flex;
-      gap: 12px;
-      align-items: center;
-    }
-
     /* 画布包裹层：让反应记录面板以画布为定位基准（右上角） */
     .game-canvas-wrap {
       position: relative;
       display: inline-block;
     }
 
+    /* ===== 暂停按钮（画布右上角，叠加层） ===== */
+    .pause-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      background: rgba(15, 15, 30, 0.85);
+      border: 1px solid #555;
+      color: #ddd;
+      cursor: pointer;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.15s;
+    }
+    /* 暂停图标用 CSS 绘制两条竖线，避免字符字形度量偏移导致不居中 */
+    .pause-btn::before,
+    .pause-btn::after {
+      content: '';
+      display: block;
+      width: 4px;
+      height: 14px;
+      background: currentColor;
+      border-radius: 1px;
+    }
+    .pause-btn:hover {
+      background: rgba(80, 80, 140, 0.8);
+      border-color: #88aaff;
+      color: #fff;
+    }
+
     /* ===== 训练模式：元素反应记录面板（固定大小，右上角，滚轮滚动） ===== */
     .reaction-log {
       position: absolute;
-      top: 12px;
+      top: 52px;
       right: 12px;
       width: 230px;
       height: 260px;
@@ -308,6 +336,8 @@
   <div id="gameScreen" class="screen">
     <div class="game-canvas-wrap">
       <canvas id="gameCanvas" width="1000" height="700"></canvas>
+      <!-- 暂停按钮（画布右上角，点击弹出暂停面板；Esc 键等效） -->
+      <button id="btnPause" class="pause-btn" title="暂停 (Esc)"></button>
       <!-- 训练模式专用：元素反应记录面板（右上角，固定大小，滚轮滚动） -->
       <div id="reactionLog" class="reaction-log">
         <div class="reaction-log-header">
@@ -316,10 +346,6 @@
         </div>
         <div id="reactionLogList" class="reaction-log-list"></div>
       </div>
-    </div>
-    <div class="game-controls">
-      <button class="btn" id="btnReset">重置</button>
-      <button class="btn" id="btnBackMenu">返回主菜单</button>
     </div>
   </div>
 
@@ -339,6 +365,14 @@
     <div class="result-row">到达关卡：<span id="goLevel">1</span></div>
     <div class="result-row">已获增益：<span id="goBuffs" style="display:inline;"></span></div>
     <button class="btn" id="btnGameOverMenu">返回主菜单</button>
+  </div>
+
+  <!-- 暂停弹层 -->
+  <div id="pausePanel" class="overlay-panel">
+    <h2 class="panel-title">游戏暂停</h2>
+    <button class="menu-btn" id="btnPauseResume">继续游戏</button>
+    <button class="menu-btn" id="btnPauseRestart">重新开始</button>
+    <button class="menu-btn" id="btnPauseMenu">返回主菜单</button>
   </div>
 
   <script src="../dist/game.js"></script>

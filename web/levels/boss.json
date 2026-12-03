@@ -1,7 +1,7 @@
 [
   {
     "level_id": 1,
-    "is_boss": true,
+    "is_getbuff": true,
     "player_spawn": {
       "x": 0.1458,
       "y": 0.8419
@@ -22,7 +22,7 @@
   },
   {
     "level_id": 2,
-    "is_boss": true,
+    "is_getbuff": true,
     "player_spawn": {
       "x": 0.2852,
       "y": 0.5563
@@ -43,7 +43,7 @@
   },
   {
     "level_id": 3,
-    "is_boss": true,
+    "is_getbuff": true,
     "player_spawn": {
       "x": 0.15,
       "y": 0.5

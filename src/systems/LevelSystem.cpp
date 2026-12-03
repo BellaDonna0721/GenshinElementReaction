@@ -237,8 +237,8 @@ void LevelSystem::complete_level(World& world) {
     const auto& levels = get_levels();
     const LevelConfig& cfg = levels[level_index(world)];
 
-    if (cfg.is_boss) {
-        // Boss 关：进入 LevelComplete，等待选增益
+    if (cfg.is_getbuff) {
+        // 通关后给增益：进入 LevelComplete，等待选增益
         gs->phase = GamePhase::LevelComplete;
         pick_buff_choices(world);
     } else {

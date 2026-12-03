@@ -1,7 +1,7 @@
 // =====================================================================
 //  关卡编辑器 —— 独立于游戏页面，不加载 wasm
 //  数据格式与 web/levels/levels.json 完全一致：
-//    level_id, is_boss, player_spawn{x,y}, walls[{x,y,w,h}],
+//    level_id, is_getbuff, player_spawn{x,y}, walls[{x,y,w,h}],
 //    waves[{delay, spawns:[{preset_id,x,y}]}]
 //  所有坐标归一化到 0~1（存比例，画布缩放不影响数据）
 // =====================================================================
@@ -40,7 +40,7 @@ interface EnemySpawn { preset_id: number; x: number; y: number; }
 interface Wave { delay: number; spawns: EnemySpawn[]; }
 interface Level {
   level_id: number;
-  is_boss: boolean;
+  is_getbuff: boolean;
   player_spawn: { x: number; y: number };
   walls: Wall[];
   waves: Wave[];
@@ -732,7 +732,7 @@ function refreshLevelSelect(): void {
   levels.forEach((l, i) => {
     const opt = document.createElement('option');
     opt.value = String(i);
-    opt.textContent = `第 ${l.level_id} 关${l.is_boss ? '（Boss）' : ''}`;
+    opt.textContent = `第 ${l.level_id} 关${l.is_getbuff ? '（通关获得增益）' : ''}`;
     sel.appendChild(opt);
   });
   sel.value = String(currentLevelIndex);
@@ -752,7 +752,7 @@ function switchLevel(idx: number): void {
 function updateLevelProps(): void {
   const lvl = curLevel();
   (document.getElementById('propLevelId') as HTMLInputElement).value = String(lvl.level_id);
-  (document.getElementById('propIsBoss') as HTMLInputElement).checked = lvl.is_boss;
+  (document.getElementById('propIsGetbuff') as HTMLInputElement).checked = lvl.is_getbuff;
 }
 
 // ===== JSON 导入 / 导出 =====
@@ -776,7 +776,7 @@ function importJSON(text: string): void {
     if (!Array.isArray(data)) throw new Error('根节点必须是数组');
     levels = data.map((l: any) => ({
       level_id: l.level_id ?? 1,
-      is_boss: !!l.is_boss,
+      is_getbuff: !!l.is_getbuff,
       player_spawn: { x: l.player_spawn?.x ?? 0.15, y: l.player_spawn?.y ?? 0.5 },
       walls: (l.walls ?? []).map((w: any) => ({
         x: w.x ?? 0, y: w.y ?? 0, w: w.w ?? 0, h: w.h ?? 0,
@@ -851,8 +851,8 @@ async function init(): Promise<void> {
     curLevel().level_id = parseInt((e.target as HTMLInputElement).value, 10) || 1;
     refreshLevelSelect();
   });
-  (document.getElementById('propIsBoss') as HTMLInputElement).addEventListener('change', (e) => {
-    curLevel().is_boss = (e.target as HTMLInputElement).checked;
+  (document.getElementById('propIsGetbuff') as HTMLInputElement).addEventListener('change', (e) => {
+    curLevel().is_getbuff = (e.target as HTMLInputElement).checked;
     refreshLevelSelect();
   });
 
@@ -869,7 +869,7 @@ async function init(): Promise<void> {
     const newId = levels.length > 0 ? Math.max(...levels.map(l => l.level_id)) + 1 : 1;
     levels.push({
       level_id: newId,
-      is_boss: false,
+      is_getbuff: false,
       player_spawn: { x: 0.15, y: 0.5 },
       walls: [],
       waves: [{ delay: 1.0, spawns: [] }],
@@ -942,7 +942,7 @@ async function init(): Promise<void> {
   // 默认关卡
   levels = [{
     level_id: 1,
-    is_boss: false,
+    is_getbuff: false,
     player_spawn: { x: 0.15, y: 0.5 },
     walls: [],
     waves: [{ delay: 1.0, spawns: [] }],

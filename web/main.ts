@@ -80,6 +80,7 @@ let renderer: Renderer;
 let canvas: HTMLCanvasElement;
 let lastTime: number = 0;
 let running: boolean = false;
+let paused: boolean = false;  // 暂停标志：true 时模拟冻结、显示暂停面板
 
 // 场景状态：menu 主菜单 / help 帮助 / training 训练模式 / playing 关卡模式
 type Scene = 'menu' | 'help' | 'training' | 'playing';
@@ -113,6 +114,10 @@ const input: InputState = {
 
 function onKeyDown(e: KeyboardEvent): void {
   switch (e.key.toLowerCase()) {
+    case 'escape':
+      if (paused) resumeGame();
+      else pauseGame();
+      break;
     case 'w': case 'arrowup':    input.moveUp = true; break;
     case 's': case 'arrowdown':  input.moveDown = true; break;
     case 'a': case 'arrowleft':  input.moveLeft = true; break;
@@ -520,6 +525,7 @@ function showScreen(scene: Scene): void {
 
 // 进入训练模式：懒初始化 wasm，启动游戏循环
 async function enterTraining(): Promise<void> {
+  paused = false;
   showScreen('training');
   // 进入训练模式即开始计时 + 清空旧记录 + 显示面板
   resetReactionLog();
@@ -564,6 +570,7 @@ async function loadLevels(): Promise<void> {
 
 // 开始游戏：关卡模式
 async function enterGame(): Promise<void> {
+  paused = false;
   showScreen('playing');
   // 反应记录面板仅训练模式显示，关卡模式隐藏
   hideReactionLog();
@@ -591,8 +598,47 @@ async function enterGame(): Promise<void> {
 // 退出到主菜单
 function exitToMenu(): void {
   running = false;
+  paused = false;
   hideReactionLog();
   showScreen('menu');
+}
+
+// 函数功能：按当前场景重置游戏（关卡模式从第1关重开，训练模式重置木桩与反应记录），供"重置"按钮与暂停面板"重新开始"共用
+// 参数：无
+// 返回值：无
+function restartCurrentScene(): void {
+  if (!wasmInited) return;
+  if (currentScene === 'playing') {
+    wasmModule._wasm_start_game();  // 关卡模式：重开
+  } else {
+    wasmModule._wasm_reset();       // 训练模式：重置
+    resetReactionLog();             // 重置场景 → 重新开始计时 + 清空记录
+  }
+  renderer.setCurrentElement(ElementType.Pyro);
+}
+
+// 函数功能：暂停游戏：冻结模拟并弹出暂停面板（仅游戏场景且运行中生效，与其他弹层天然互斥）
+// 参数：无
+// 返回值：无
+function pauseGame(): void {
+  if (currentScene !== 'training' && currentScene !== 'playing') return;
+  if (!running || paused) return;
+  paused = true;
+  running = false;
+  document.getElementById('overlay')?.classList.add('active');
+  document.getElementById('pausePanel')?.classList.add('active');
+}
+
+// 函数功能：从暂停恢复：关闭弹层并重启游戏循环，重置 lastTime 避免暂停期间累积的 dt 造成一帧跳变
+// 参数：无
+// 返回值：无
+function resumeGame(): void {
+  if (!paused) return;
+  hideOverlay();
+  paused = false;
+  running = true;
+  lastTime = performance.now();
+  requestAnimationFrame(gameLoop);
 }
 
 // ===== 增益选择弹层 =====
@@ -700,18 +746,19 @@ async function init(): Promise<void> {
     showScreen('menu');
   });
 
-  // ===== 游戏界面按钮 =====
-  document.getElementById('btnReset')?.addEventListener('click', () => {
-    if (!wasmInited) return;
-    if (currentScene === 'playing') {
-      wasmModule._wasm_start_game();  // 关卡模式：重开
-    } else {
-      wasmModule._wasm_reset();       // 训练模式：重置
-      resetReactionLog();             // 重置场景 → 重新开始计时 + 清空记录
-    }
-    renderer.setCurrentElement(ElementType.Pyro);
+  // ===== 暂停功能：Esc 键或右上角暂停按钮触发 =====
+  document.getElementById('btnPause')?.addEventListener('click', () => {
+    pauseGame();
   });
-  document.getElementById('btnBackMenu')?.addEventListener('click', () => {
+  document.getElementById('btnPauseResume')?.addEventListener('click', () => {
+    resumeGame();
+  });
+  document.getElementById('btnPauseRestart')?.addEventListener('click', () => {
+    restartCurrentScene();
+    resumeGame();
+  });
+  document.getElementById('btnPauseMenu')?.addEventListener('click', () => {
+    hideOverlay();
     exitToMenu();
   });
 

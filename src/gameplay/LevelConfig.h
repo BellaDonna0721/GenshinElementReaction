@@ -9,7 +9,7 @@
 //    · 墙体布局
 //    · 玩家出生点
 //    · 波次刷怪配置（按顺序执行）
-//    · 是否为 Boss 关（Boss 关通关后才给增益选项）
+//    · 通关后是否弹出增益选择（is_getbuff，与是否放置 Boss 敌人无关）
 //
 //  关卡数据可由 JSON 加载或 C++ 硬编码内置。
 //  LevelSystem 消费此结构完成刷怪与通关判定。
@@ -31,7 +31,7 @@ struct WaveConfig {
 // 关卡配置
 struct LevelConfig {
     int                            level_id;     // 关卡编号
-    bool                           is_boss;      // 是否 Boss 关（Boss 关通关给增益）
+    bool                           is_getbuff;   // 通关后是否弹增益选择（与是否放置 Boss 敌人无关）
     Transform                      player_spawn; // 玩家出生点
     std::vector<struct WallDef>    walls;        // 墙体列表
     std::vector<WaveConfig>        waves;        // 波次列表（按顺序执行）

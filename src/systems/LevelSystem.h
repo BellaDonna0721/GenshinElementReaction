@@ -11,7 +11,7 @@
 //    · 加载关卡（生成墙体、定位玩家、启动波次）
 //    · 按波次配置定时刷怪
 //    · 通关判定（所有波次完成 + 场上无敌人）
-//    · Boss 关通关后随机生成 3 个增益候选，写入 GameState
+//    · is_getbuff 关卡通关后随机生成 3 个增益候选，写入 GameState
 //
 //  无状态约定：所有关卡进度（level / level_cleared / wave_*）统一存储在
 //  GameState 单例组件（Entity 0）中，本系统不持有任何成员状态，只读写 GameState。
