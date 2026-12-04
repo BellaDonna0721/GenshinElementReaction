@@ -28,3 +28,8 @@ dev/
 
 # —— 个人调试文档——
 debug手册.md
+
+# —— 本地调试与构建残留（不属于 master）——
+_Trae_Match/
+.wrangler/
+minigame/

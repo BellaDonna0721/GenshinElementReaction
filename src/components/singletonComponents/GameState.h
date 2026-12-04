@@ -7,7 +7,7 @@
 //  GameState —— 全局游戏状态（单例组件，挂 Entity 0）
 //
 //  职责：
-//    · 游戏流程阶段（Playing / LevelComplete / GameOver）
+//    · 游戏流程阶段（Playing / LevelComplete / GameOver / Victory）
 //    · 当前关卡编号、累计分数
 //    · 波次进度（wave_index / wave_timer / wave_spawned / all_waves_done）—— 关卡状态唯一真源
 //    · 玩家基础属性配置 base（只读，spawn 初始化 / reset 恢复的单一真相源）
@@ -22,6 +22,7 @@ enum class GamePhase : uint8_t {
     Playing       = 0,  // 游戏中
     LevelComplete = 1,  // 关卡通关，等待选增益
     GameOver      = 2,  // 玩家死亡
+    Victory       = 3,  // 全部关卡完成，游戏胜利
 };
 
 // 增益类型（与 BuffRegistry 中的索引一一对应）

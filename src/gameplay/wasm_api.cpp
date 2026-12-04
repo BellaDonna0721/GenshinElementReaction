@@ -236,7 +236,7 @@ int wasm_get_alive_enemy_count() {
 
 // ========== 游戏状态 / 关卡 / 增益 ==========
 
-// 返回游戏阶段：0=Playing 1=LevelComplete 2=GameOver
+// 返回游戏阶段：0=Playing 1=LevelComplete 2=GameOver 3=Victory
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_game_phase() {
     if (!g_world) return 0;

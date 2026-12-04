@@ -502,9 +502,14 @@ function gameLoop(timestamp: number): void {
       showBuffSelect();
       return;
     } else if (phase === 2) {
-      // GameOver → 弹结算
+      // GameOver → 失败结算
       running = false;
-      showGameOver();
+      showResult(false);
+      return;
+    } else if (phase === 3) {
+      // Victory → 全部关卡完成，显示胜利结算
+      running = false;
+      showResult(true);
       return;
     }
   }
@@ -678,7 +683,10 @@ function showBuffSelect(): void {
 }
 
 // ===== 游戏结算弹层 =====
-function showGameOver(): void {
+// 函数功能：显示失败或胜利结算面板，并填取得分、关卡与已获增益
+// 参数：victory - true 为全部关卡完成的胜利结算，false 为玩家死亡的失败结算
+// 返回值：无
+function showResult(victory: boolean): void {
   const score = wasmModule._wasm_get_score();
   const level = wasmModule._wasm_get_level();
 
@@ -692,6 +700,10 @@ function showGameOver(): void {
 
   const overlay = document.getElementById('overlay')!;
   const panel = document.getElementById('gameOverPanel')!;
+  const title = document.getElementById('resultTitle')!;
+  title.textContent = victory ? '游戏胜利' : '游戏结束';
+  title.style.color = victory ? '#e0c080' : '#ff6666';
+  document.getElementById('goLevelLabel')!.textContent = victory ? '完成关卡：' : '到达关卡：';
   document.getElementById('goScore')!.textContent = String(score);
   document.getElementById('goLevel')!.textContent = String(level);
   const buffList = document.getElementById('goBuffs')!;

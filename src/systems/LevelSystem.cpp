@@ -235,8 +235,16 @@ void LevelSystem::complete_level(World& world) {
     gs->level_cleared = true;
 
     const auto& levels = get_levels();
-    const LevelConfig& cfg = levels[level_index(world)];
+    const int current_index = level_index(world);
 
+    // 最后一关全部敌人被消灭后直接获胜，不进入下一关，也不再选择最终增益
+    if (current_index + 1 >= static_cast<int>(levels.size())) {
+        gs->phase = GamePhase::Victory;
+        gs->buff_choices.clear();
+        return;
+    }
+
+    const LevelConfig& cfg = levels[current_index];
     if (cfg.is_getbuff) {
         // 通关后给增益：进入 LevelComplete，等待选增益
         gs->phase = GamePhase::LevelComplete;
