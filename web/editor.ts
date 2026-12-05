@@ -869,7 +869,9 @@ function importJSON(text: string): void {
   try {
     const data = JSON.parse(text);
     if (!Array.isArray(data)) throw new Error('根节点必须是数组');
-    levels = data.map((l: any) => ({
+    if (data.length === 0) throw new Error('根节点必须是非空数组');
+    // 先构建到临时变量，全部校验通过后再整体替换，避免导入失败时破坏旧关卡数据
+    const next: Level[] = data.map((l: any) => ({
       level_id: l.level_id ?? 1,
       is_getbuff: !!l.is_getbuff,
       player_spawn: { x: l.player_spawn?.x ?? 0.15, y: l.player_spawn?.y ?? 0.5 },
@@ -884,6 +886,7 @@ function importJSON(text: string): void {
         })),
       })),
     }));
+    levels = next;  // 校验通过后整体原子替换
     currentLevelIndex = 0;
     activeWaveIndex = 0;
     selection = null;

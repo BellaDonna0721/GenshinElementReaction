@@ -20,7 +20,7 @@ struct RenderCommand {
     uint8_t reaction_mask_hi;  //[23]  反应位掩码高 8 位（与 [18] 拼成 uint16）
     float   facing_dx;      //[24,28)  玩家朝向X / 子弹速度方向X
     float   facing_dy;      //[28,32)  玩家朝向Y / 子弹速度方向Y
-    uint8_t enemy_type;     //[32]     敌人本体元素类型（ElementType 值，非敌人填 0）
+    uint8_t element_type;   //[32]     敌人本体元素类型（ElementType 值，非敌人填 0）
     uint8_t _pad[3];        //[33,36)  显式补齐到 36 字节（保持 sizeof 确定，不依赖编译器隐式 padding）
 };
 static_assert(sizeof(RenderCommand) == 36, "RenderCommand 必须保持 36 字节");
@@ -32,7 +32,7 @@ struct HealthBarInfo {
     float   x, y;       // 血条中心坐标（TS 侧据此定位，通常在实体头顶）
     float   width;      // 血条总宽度（像素）
     uint8_t ratio;      // 当前血量比例 0~255 线性对应 0%~100%
-    uint8_t enemy_type; // 敌人类型（ElementType 值，临时用于血条显示类型名）
+    uint8_t element_type; // 敌人本体元素类型（ElementType 值，临时用于血条显示类型名）
 };
 
 extern std::vector<HealthBarInfo> g_health_bars;

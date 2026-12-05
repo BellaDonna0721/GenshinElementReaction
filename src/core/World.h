@@ -54,7 +54,8 @@ private:
 // 返回值：无
 template<typename T>
 void World::add_component(Entity e, const T& comp) {
-    get_pool<T>().add(e, comp);
+    if (e >= m_masks.size()) return;  // 未创建的实体 ID：拒绝写入，避免越界
+    if (!get_pool<T>().add(e, comp)) return;  // 组件池到容量上限：不同步置位掩码
     m_masks[e] |= get_component_mask<T>();
 }
 

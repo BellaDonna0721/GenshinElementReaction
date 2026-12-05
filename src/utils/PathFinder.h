@@ -31,11 +31,19 @@ inline void ensure_size() {
     for (auto& row : grid) row.assign(GameConfig::PATH_GRID_W, false);
 }
 
-// 世界坐标 → cell 下标（越界 clamp 到 [0, PATH_GRID_W-1]）
-inline int world_to_cell(float v) {
+// 世界坐标 x → cell 列下标（越界 clamp 到 [0, PATH_GRID_W-1]）
+inline int world_to_cell_x(float v) {
     int c = static_cast<int>(v / GameConfig::PATH_CELL_SIZE);
     if (c < 0) c = 0;
     if (c >= GameConfig::PATH_GRID_W) c = GameConfig::PATH_GRID_W - 1;
+    return c;
+}
+
+// 世界坐标 y → cell 行下标（越界 clamp 到 [0, PATH_GRID_H-1]）
+inline int world_to_cell_y(float v) {
+    int c = static_cast<int>(v / GameConfig::PATH_CELL_SIZE);
+    if (c < 0) c = 0;
+    if (c >= GameConfig::PATH_GRID_H) c = GameConfig::PATH_GRID_H - 1;
     return c;
 }
 
@@ -242,10 +250,10 @@ inline bool find_path(float sx, float sy, float ex, float ey,
                       std::vector<std::pair<short, short>>& path_out) {
     path_out.clear();
 
-    int scx = world_to_cell(sx);
-    int scy = world_to_cell(sy);
-    int ecx = world_to_cell(ex);
-    int ecy = world_to_cell(ey);
+    int scx = world_to_cell_x(sx);
+    int scy = world_to_cell_y(sy);
+    int ecx = world_to_cell_x(ex);
+    int ecy = world_to_cell_y(ey);
 
     // 起点/终点落在不可通行格（被墙/膨胀区覆盖）：取从当前位置可达的最近可通行格。
     // 必须 LOS 可达，否则首航点会指向墙对面，实体反复撞墙卡死。

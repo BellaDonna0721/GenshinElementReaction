@@ -101,6 +101,9 @@ void DamageSystem::update(World& world, float dt) {
         Health* hp = world.get_component<Health>(ev.target);
         if (!hp) continue;
 
+        // 本帧已被前序事件打死：跳过后续伤害，避免重复加分与过量飘字
+        if (hp->is_dead()) continue;
+
         // 冻结敌人不造成任何伤害（来源为敌人且处于冻结状态）
         if (ev.source != INVALID_ENTITY && world.is_alive(ev.source)) {
             IdentityTag* src_id = world.get_component<IdentityTag>(ev.source);

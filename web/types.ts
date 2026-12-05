@@ -33,7 +33,7 @@ export enum EntityType {
 //   [23]     reaction_mask_hi     (u8, 反应位掩码高 8 位；与 [18] 拼成 uint16)
 //   [24,28)  facing_dx            (f32, 玩家朝向X / 子弹速度方向X)
 //   [28,32)  facing_dy            (f32, 玩家朝向Y / 子弹速度方向Y)
-//   [32]     enemy_type           (u8, 敌人本体元素类型, 非敌人填 0)
+//   [32]     element_type         (u8, 敌人本体元素类型, 非敌人填 0)
 //   [33,36)  _pad                 (u8 × 3, 显式补齐)
 export interface RenderCommand {
   x: number;
@@ -53,7 +53,7 @@ export interface RenderCommand {
   reaction_mask_hi: number; // 本帧反应位掩码：高 8 位
   facing_dx: number;
   facing_dy: number;
-  enemy_type: number;      // 敌人本体元素类型（ElementType enum）
+  element_type: number;    // 敌人本体元素类型（ElementType enum）
 }
 
 export interface InputState {
@@ -108,6 +108,9 @@ export const REACTION_NAMES: Record<number, string> = {
   13: '结晶',
 };
 
+// 反应枚举最大有效 ID（与 C++ ReactionType 的 Crystallize 对齐，遍历位掩码时使用）
+export const REACTION_MAX_ID = 13;
+
 // 函数功能：把 u8 量条解码为 0~1 比例（0-255 对应 当前量/初始量 的 0%~100%）
 // 参数：u8 — C++ 打包的量条字节
 // 返回值：0~1 之间的比例
@@ -120,13 +123,13 @@ export function unpackGauge(u8: number): number {
 //   [4,8)  y       (f32)  血条中心 Y
 //   [8,12) width   (f32)  血条总宽度
 //   [12]   ratio   (u8)   血量比例 0-255 → 0-100%
-//   [13]   enemy_type (u8) 敌人类型（ElementType 值，临时用于显示类型名）
+//   [13]   element_type (u8) 敌人本体元素类型（ElementType 值，临时用于显示类型名）
 export interface HealthBarInfo {
   x: number;
   y: number;
   width: number;
   ratio: number;
-  enemy_type: number;
+  element_type: number;
 }
 
 // 伤害飘字数据：独立通道，与 C++ DamageNumber 对齐（16 字节 stride）

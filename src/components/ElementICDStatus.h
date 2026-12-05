@@ -13,7 +13,7 @@
 //   · 被拦截的命中不挂元素、不触发反应
 struct ElementICDStatus {
     static constexpr int ELEM_DIM = 7;  // None=0 + 六元素，直接用枚举值做下标
-    static constexpr int GEAR_DIM = 2;  // 0=Weak/Medium；1=Strong（ExtraStrong 当前也落档 0）
+    static constexpr int GEAR_DIM = 2;  // 0=Weak/Medium；1=Strong（项目实际只用 Weak/Strong 两档，ExtraStrong 未使用）
 
     struct CounterSlot {
         float timer   = 0.0f;  // 当前周期剩余时间（秒），<=0 表示停表

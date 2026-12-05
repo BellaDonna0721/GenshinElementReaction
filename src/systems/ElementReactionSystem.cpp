@@ -305,7 +305,8 @@ void ElementReactionSystem::tick_electrocharged_dot(ElementStatus& elem, float d
         if (h->gauge <= 0.0f) h->clear();
         if (elec->gauge <= 0.0f) elec->clear();
     }
-    if (!h || !elec) elem.electrocharged_cooldown = 0.0f;
+    // 任一共存槽在本次结算中被清空 → 感电退出共存态，冷却复位
+    if (!h->is_valid() || !elec->is_valid()) elem.electrocharged_cooldown = 0.0f;
 }
 
 // 函数功能：构建反应优先级队列：雷优先，其余按槽序（水雷共存先反应雷，余量再反应水）。

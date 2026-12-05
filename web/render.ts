@@ -2,7 +2,7 @@
 // 只维护客户端动画缓存（渐隐/上浮/拖尾），游戏状态与数据以 C++ 为准。
 import {
   RenderCommand, EntityType, ElementType,
-  ELEMENT_COLORS, ELEMENT_NAMES, REACTION_NAMES, unpackGauge,
+  ELEMENT_COLORS, ELEMENT_NAMES, REACTION_NAMES, REACTION_MAX_ID, unpackGauge,
   HealthBarInfo, DamageNumber, WallRenderInfo, HitFx,
 } from './types.js';
 
@@ -220,7 +220,7 @@ export class Renderer {
       ctx.strokeRect(bx, by, bar.width, barH);
 
       // 临时：血条上方显示敌人类型名（后续替换素材后移除）
-      const typeName = this.getEnemyTypeName(bar.enemy_type);
+      const typeName = this.getEnemyTypeName(bar.element_type);
       if (typeName) {
         ctx.font = '11px sans-serif';
         ctx.textAlign = 'center';
@@ -585,14 +585,14 @@ export class Renderer {
             element1_type, element2_type,
             element1_gauge, element2_gauge,
             reaction_mask_lo, reaction_mask_hi,
-            bullet_strength, enemy_type } = cmd;
+            bullet_strength, element_type } = cmd;
     const isFrozen = bullet_strength === 1;  // 冻结标志（复用 bullet_strength 字段）
     const FROZEN_COLOR = '#BFFFFF';          // 冻元素：更亮的淡蓝色，区分普通冰
 
-    // 敌人本体元素类型（独立字段，C++ 端从 EnemyAI.enemy_type 写入）
-    const enemyType = enemy_type;
-    const sprite = this.enemySprites[enemyType] || null;
-    const spriteLoaded = this.enemySpritesLoaded[enemyType] === true;
+    // 敌人本体元素类型（独立字段，C++ 端从 EnemyAI.element_type 写入）
+    const elementType = element_type;
+    const sprite = this.enemySprites[elementType] || null;
+    const spriteLoaded = this.enemySpritesLoaded[elementType] === true;
 
     // 身体：贴图优先（圆形裁剪），加载失败则回退到原圆形色块
     if (spriteLoaded && sprite) {
@@ -711,7 +711,7 @@ export class Renderer {
     // 反应文字标签：把本帧新反应 push 到全局数组，记录生成时的位置
     // （不依赖敌人当前位置，避免敌人移动导致飘字丢失）
     const mask: number = (reaction_mask_lo & 0xFF) | ((reaction_mask_hi & 0xFF) << 8);
-    for (let i = 1; i <= 16; i++) {
+    for (let i = 1; i <= REACTION_MAX_ID; i++) {
       if ((mask & (1 << i)) !== 0) {
         this.reactionTexts.push({ x, y, radius, type: i, t: 1.5 });
       }

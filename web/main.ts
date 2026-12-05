@@ -2,7 +2,7 @@
 // 游戏逻辑与增益数据以 C++ 为唯一来源，本文件只做输入转发与数据搬运。
 import {
   InputState, ElementType, HealthBarInfo, DamageNumber, WallRenderInfo, HitFx,
-  RenderCommand, REACTION_NAMES,
+  RenderCommand, REACTION_NAMES, REACTION_MAX_ID,
 } from './types.js';
 import { Renderer } from './render.js';
 
@@ -228,7 +228,7 @@ function readRenderCommands(): import('./types.js').RenderCommand[] {
       reaction_mask_hi: heap[base + 23],
       facing_dx:      f32[(base + 24)   / 4],
       facing_dy:      f32[(base + 28)   / 4],
-      enemy_type:     heap[base + 32],
+      element_type:   heap[base + 32],
     });
   }
   return result;
@@ -255,7 +255,7 @@ function readHealthBars(): HealthBarInfo[] {
       y:     f32[(base + 4)  / 4],
       width: f32[(base + 8)  / 4],
       ratio: heap[base + 12],
-      enemy_type: heap[base + 13],
+      element_type: heap[base + 13],
     });
   }
   return result;
@@ -391,7 +391,7 @@ function collectReactions(commands: RenderCommand[]): void {
     // 反应位掩码：低 8 位 + 高 8 位拼成 uint16，bit i = ReactionType#i 本帧发生
     const mask = (c.reaction_mask_lo & 0xFF) | ((c.reaction_mask_hi & 0xFF) << 8);
     if (mask === 0) continue;
-    for (let i = 1; i <= 15; i++) {
+    for (let i = 1; i <= REACTION_MAX_ID; i++) {
       if ((mask & (1 << i)) !== 0) {
         // 仅记录有名称的反应（REACTION_NAMES 已定义 1~13）
         if (REACTION_NAMES[i]) {

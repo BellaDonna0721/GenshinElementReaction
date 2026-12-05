@@ -1,6 +1,9 @@
 #include "World.h"
 
-World::World()  = default;
+// 构造：预留 Entity 0（单例组件宿主）的掩码槽位，保证单例可正常挂载
+World::World() {
+    m_masks.assign(1, 0);
+}
 World::~World() = default;
 
 // 函数功能：分配实体 ID（优先复用已销毁 ID），并清零其组件掩码

@@ -160,7 +160,7 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     // 8. AI 公共数据（参数来自预设，attack_cooldown 已抽成独立 AttackCooldown 组件）
     EnemyAI ai;
     ai.ai_type       = preset.ai_type;
-    ai.enemy_type    = static_cast<uint8_t>(preset.element);  // 借用 enemy_type 存元素类型，用于血条显示类型名
+    ai.element_type  = static_cast<uint8_t>(preset.element);  // 敌人本体元素类型，用于血条显示与贴图选择
     ai.alert_radius   = preset.alert_radius;
     ai.attack_radius  = preset.attack_radius;
     ai.attack_power   = preset.attack_power;

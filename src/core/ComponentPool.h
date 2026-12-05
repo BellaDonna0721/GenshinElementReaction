@@ -30,20 +30,21 @@ public:
         m_sparse.assign(MAX_ENTITIES, -1);
     }
 
-    // 函数功能：写入/覆盖实体 e 的组件（e 越界时忽略）
+    // 函数功能：写入/覆盖实体 e 的组件
     // 参数：e — 目标实体 ID
     // 参数：comp — 组件值
-    // 返回值：无
-    void add(Entity e, const T& comp) {
-        if (e >= MAX_ENTITIES) return;
+    // 返回值：写入成功返回 true；实体 ID 超出容量上限返回 false（未写入）
+    bool add(Entity e, const T& comp) {
+        if (e >= MAX_ENTITIES) return false;
         int idx = m_sparse[e];
         if (idx >= 0) {
             m_components[idx] = comp;
-            return;
+            return true;
         }
         m_sparse[e] = static_cast<int>(m_dense.size());
         m_dense.push_back(e);
         m_components.push_back(comp);
+        return true;
     }
 
     // 函数功能：移除实体 e 的组件（用 dense 末尾元素换位填补，O(1)）
