@@ -3,24 +3,20 @@
 #include <string>
 #include <vector>
 
-// =====================================================================
-//  LevelLoader —— 关卡数据的加载、存储与访问
-//
-//  关卡数据由 wasm_load_levels 从 JSON 加载后填充（parse_levels_json），
-//  LevelSystem 通过 get_levels() 读取。
-//
-//  preset_id 约定：
-//    0 = Pyro  火丘丘
-//    1 = Hydro 水史莱姆
-//    2 = Cryo  冰大怪
-//    3 = Boss  （高血量大体型高攻击）
-// =====================================================================
+// LevelLoader —— 关卡数据的解析、存储与访问：wasm_load_levels 传入 JSON，解析结果存入全局列表供 LevelSystem 读取。
+// preset_id 约定：0=Pyro 火丘丘，1=Hydro 水史莱姆，2=Cryo 冰大怪，3=Boss（高血量/大体型/高攻击）。
 
-// 从 JSON 字符串解析关卡列表（归一化坐标 → 像素）
+// 函数功能：从 JSON 字符串解析关卡列表（归一化坐标换算为像素）
+// 参数：text — 关卡 JSON 文本
+// 返回值：解析出的关卡列表
 std::vector<LevelConfig> parse_levels_json(const std::string& text);
 
-// 返回当前关卡列表（只读）
+// 函数功能：取当前关卡列表
+// 参数：无
+// 返回值：全局关卡列表的只读引用
 const std::vector<LevelConfig>& get_levels();
 
-// 用解析后的关卡列表替换全局数据
+// 函数功能：用解析后的关卡列表替换全局数据
+// 参数：levels — 新关卡列表
+// 返回值：无
 void set_levels(std::vector<LevelConfig> levels);

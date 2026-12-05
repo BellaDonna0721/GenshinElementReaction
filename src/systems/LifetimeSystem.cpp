@@ -3,6 +3,10 @@
 #include "../components/IdentityTag.h"
 #include "../gameplay/BulletPool.h"
 
+// 函数功能：递减所有 Lifetime.remaining，并把到期实体按身份回收或销毁。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void LifetimeSystem::update(World& world, float dt) {
     std::vector<Entity> expired;
 

@@ -3,20 +3,9 @@
 #include <vector>
 #include "../../utils/ElementType.h"
 
-// =====================================================================
-//  GameState —— 全局游戏状态（单例组件，挂 Entity 0）
-//
-//  职责：
-//    · 游戏流程阶段（Playing / LevelComplete / GameOver / Victory）
-//    · 当前关卡编号、累计分数
-//    · 波次进度（wave_index / wave_timer / wave_spawned / all_waves_done）—— 关卡状态唯一真源
-//    · 玩家基础属性配置 base（只读，spawn 初始化 / reset 恢复的单一真相源）
-//      （玩家运行时战斗属性已迁移到玩家实体的 PlayerStats 组件）
-//    · 已选增益列表（每关通关后追加，死亡后清零）
-//    · 本关候选增益（LevelComplete 时由 LevelSystem 填入，等待 TS 选择）
-//
-//  不属于任何具体实体，因此挂在保留的单例实体 Entity 0 上。
-// =====================================================================
+// GameState —— 全局游戏状态（单例组件，挂 Entity 0）：流程阶段、关卡/分数、
+// 波次进度（关卡状态唯一真源）、已选/候选增益、玩家基础属性 base（只读，reset 时写回）。
+// 玩家运行时战斗属性在 PlayerStats 组件，不在此处。
 
 enum class GamePhase : uint8_t {
     Playing       = 0,  // 游戏中
@@ -54,11 +43,7 @@ struct GameState {
     std::vector<BuffType> active_buffs;    // 已选增益（死亡后清零）
     std::vector<BuffType> buff_choices;    // 本关候选增益（3 个，LevelComplete 时填入）
 
-    // —— 玩家基础属性配置（只读，单一真相源）——
-    // spawn_player 初始化读这里；LevelSystem::reset / load_level(reset_hp) 把玩家
-    // 运行时字段从这里写回出厂值。玩家运行时当前值（被 buff 改写的）挂在玩家实体的
-    // PlayerStats 组件上，GameState 不再持有任何运行时战斗字段。
-    // 倍率类基础值恒为 1.0，也放这里以便 reset 统一恢复。
+    // —— 玩家基础属性（只读单一真源）：spawn 初始化与 reset 恢复都读这里；倍率类基础值恒为 1.0 ——
     struct PlayerBase {
         float       move_speed         = 200.0f;  // 玩家移速标量
         float       max_hp             = 100.0f;  // 生命上限

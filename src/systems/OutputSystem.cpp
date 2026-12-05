@@ -22,10 +22,9 @@ std::vector<HealthBarInfo>   g_health_bars;
 std::vector<WallRenderInfo>  g_walls;
 
 namespace {
-    // 量 → uint8 量条比例（0~255 = 0% ~ 100%）。
-    // 新语义（修复用户可见的"空白80%"问题）：比例 = 当前量 / 初始附着量。
-    // 这样弱元素 0.8 初始就是 100%，不再被旧的全局 max=4.0 基线压到 20%。
-    // 强元素 1.6、超强 3.2 也都从 100% 开始 — 所有档位归一化。
+    // 函数功能：把附着元素量打包成 0~255 的进度条比例（gauge / initial_gauge，所有档位都从 100% 起）。
+    // 参数：s — 附着槽
+    // 返回值：归一化后的 uint8 比例
     inline uint8_t pack_progress_ratio(const ElementStatus::AttachedSlot& s) {
         if (s.initial_gauge <= 0.0001f) return 0;
         float ratio = s.gauge / s.initial_gauge;
@@ -34,7 +33,10 @@ namespace {
         return static_cast<uint8_t>(ratio * 255.0f);
     }
 
-    // 血量比例 → uint8（0~255 线性对应 0%~100%）
+    // 函数功能：把血量比例打包成 0~255。
+    // 参数：current — 当前血量
+    // 参数：max_hp — 最大血量
+    // 返回值：归一化后的 uint8 比例
     inline uint8_t pack_hp_ratio(float current, float max_hp) {
         if (max_hp <= 0.0001f) return 0;
         float ratio = current / max_hp;
@@ -43,7 +45,9 @@ namespace {
         return static_cast<uint8_t>(ratio * 255.0f);
     }
 
-    // 冻元素量条比例 → uint8（gauge / initial_gauge）
+    // 函数功能：把冻元素量打包成 0~255（gauge / initial_gauge）。
+    // 参数：fz — 冻结状态
+    // 返回值：归一化后的 uint8 比例
     inline uint8_t pack_frozen_ratio(const ElementStatus::FrozenState& fz) {
         if (fz.initial_gauge <= 0.0001f) return 0;
         float ratio = fz.gauge / fz.initial_gauge;
@@ -53,6 +57,10 @@ namespace {
     }
 }
 
+// 函数功能：构建本帧渲染/血条/墙体数据，并消费 HitEventQueue 生成命中特效、归池子弹。
+// 参数：world — ECS 世界
+// 参数：dt — 未使用
+// 返回值：无
 void OutputSystem::update(World& world, float dt) {
     (void)dt;
     g_render_commands.clear();
@@ -68,7 +76,7 @@ void OutputSystem::update(World& world, float dt) {
         auto* ri = world.get_component<RenderInfo>(e);
         auto* id = world.get_component<IdentityTag>(e);
 
-        // —— 墙体：走独立矩形通道，不写入 RenderCommand ——
+        // 墙体走独立矩形通道，不写入 RenderCommand。
         if (id->identity_type == Identity::Wall) {
             auto* rc = world.get_component<BoxCollider>(e);
             if (rc) {
@@ -107,15 +115,8 @@ void OutputSystem::update(World& world, float dt) {
         auto* elem = world.get_component<ElementStatus>(e);
         if (elem) {
             if (id->identity_type == Identity::Enemy) {
-                // ==============================================================
-                // 写入光环字段前先紧凑有效附着槽。
-                // 元素1（内实心环）= 第一个有效光环（主显示）
-                // 元素2（外虚线环）= 第二个有效光环（仅共存时存在）
-                //
-                // 防止"量条显示异常"问题：当 attached_slots[0] 被清空
-                // （例如雷被超载消耗掉）而水在 attached_slots[1] 时，如果不紧凑，
-                // 仅剩的那个光环只会出现在外虚线环，内圈为空，视觉上很奇怪。
-                // ==============================================================
+                // 紧凑有效附着槽：元素1=内实心环，元素2=外虚线环（仅共存时）。
+                // 避免 slots[0] 被清空后，仅剩的槽只显示在外圈、内圈为空的视觉问题。
                 const ElementStatus::AttachedSlot* valid[2] = {nullptr, nullptr};
                 int n_valid = 0;
                 for (int i = 0; i < 2 && n_valid < 2; ++i) {
@@ -163,7 +164,7 @@ void OutputSystem::update(World& world, float dt) {
             }
         }
 
-        // —— 血条：仅敌人显示（玩家血条预留，未来可在 UI 面板单独展示）——
+        // 血条：仅敌人显示（玩家血条预留）。
         Health* hp = world.get_component<Health>(e);
         if (hp && id->identity_type == Identity::Enemy) {
             HealthBarInfo hbi;
@@ -215,9 +216,8 @@ void OutputSystem::update(World& world, float dt) {
         g_render_commands.push_back(cmd);
     }
 
-    // ========== 消费 HitEventQueue：生成命中特效 + 归池子弹 + 清空队列 ==========
-    // OutputSystem 是流水线最后一个系统，作为 HitEventQueue 的最后消费者：
-    // 先读取子弹 payload 生成特效，再归池子弹（归池会移除组件，必须在读完之后）。
+    // 消费 HitEventQueue：作为最后消费者，先读 payload 生成特效，再归池子弹
+    // （归池会移除组件，必须在读取之后），最后清空队列供下帧 CollisionSystem 重写。
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
     if (hit_queue && fx_queue) {
         for (const auto& ev : hit_queue->events) {

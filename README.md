@@ -1,42 +1,46 @@
 # GenshinElementReaction
 
-仿《原神》元素反应机制的 ECS 架构游戏原型，使用 C++17 + WebAssembly 作为核心逻辑层，TypeScript + HTML5 Canvas 处理输入与渲染，严格遵循数据与逻辑分离的 ECS 设计原则。
+仿《原神》元素反应机制的 ECS 游戏原型：C++20 负责游戏逻辑并编译为 WebAssembly，TypeScript + Canvas 2D 负责输入、渲染与界面。
+
+## 功能概览
+
+- **元素反应**：蒸发 / 融化 / 超载 / 感电 / 冻结 / 超导 / 扩散 / 结晶，含元素量衰减、附着 ICD、水雷共存、冻结藏元素与多反应同帧显示。
+- **训练模式**：固定木桩 + 反应记录面板，适合练习元素附着与反应顺序。
+- **关卡模式**：波次刷怪、Boss AI（A* 寻路 / 三态状态机 / 远程射击）、击杀计分、通关选增益、死亡或全关完成结算。
+- **关卡编辑器**：`web/editor.html` 可视化编辑墙体、出生点、敌人波次，导入导出 `levels.json`，并实时预览寻路膨胀格。
 
 ## 技术栈
 
 | 层级 | 技术 | 说明 |
 |------|------|------|
-| 游戏逻辑层（Core） | C++17 + Emscripten → WebAssembly | ECS 世界、组件存储、系统调度、元素反应计算、碰撞检测、ICD 冷却、输出指令打包 |
-| 交互/渲染层 | TypeScript + HTML5 Canvas 2D | 键盘鼠标输入、玩家朝向指示、实体渲染、元素附着光环+量条、多反应堆叠飘字、左侧元素键位映射面板 |
-| 构建工具 | CMake + emcmake / mingw32-make + esbuild | 一键清理+重编 WASM，TypeScript 打包为 ESM 模块 |
+| 游戏逻辑 | C++20 + Emscripten → WebAssembly | ECS 世界、组件池、系统流水线、元素反应、碰撞、AI、关卡、渲染数据打包 |
+| 交互/渲染 | TypeScript + HTML5 Canvas 2D | 键鼠输入、实体与元素光环绘制、飘字/特效、菜单/HUD/增益界面 |
+| 构建 | CMake + emcmake / esbuild | 清理并重编 WASM，打包 `main.ts` 与 `editor.ts` |
+| 关卡数据 | JSON + 可视化编辑器 | 归一化坐标，运行时通过 `wasm_load_levels` 传入 C++ |
 
 ## 前置条件
 
-- **Emscripten SDK (emsdk)**，推荐安装路径 `D:\emsdk`，且已激活：
-  ```bash
-  emsdk activate latest
-  ```
-  > 若 emsdk 安装在其他路径，需修改 [`build.bat`](file:///d:/study//build.bat) 第 8 行的 `set PATH=...`，将其中所有 `D:\emsdk` 替换为你的实际安装路径（涉及 `upstream\bin`、`upstream\emscripten`、`node\xxx\bin`、`python\xxx` 四个子路径）。
-- **CMake ≥ 3.10**（在 emsdk 环境 PATH 内即可）
-- **Node.js**（编译 TypeScript 用，esbuild 可通过 `npx` 直接调用）
-- Windows 10/11（`build.bat` / `serve.bat` 为 PowerShell/cmd 批处理脚本）
+- **Emscripten SDK（emsdk）**：默认路径 `D:\emsdk` 且已激活。若安装在其他位置，修改 [build.bat](file:///d:/study/GenshinElementReaction/build.bat) 第 8 行的 `PATH`（涉及 `upstream\bin`、`upstream\emscripten`、`node\...\bin`、`python\...` 四个子路径）。
+- **CMake ≥ 3.10**
+- **Node.js + esbuild**（`build.bat` 直接调用 `esbuild`，需在 PATH 中）
+- **Windows 10/11**（批处理脚本）；运行需支持 WebAssembly 的现代浏览器
 
 ## 快速开始
 
-### 1. 一键构建
+### 1. 构建
 
-直接双击或在 PowerShell 中执行：
 ```powershell
 .\build.bat
 ```
 
-构建脚本会自动：
-1. **强制清理** 旧的 `build/` 目录，确保 CMake 配置、源文件、编译选项永不过期
-2. 使用 `emcmake` 重新生成 Release 模式 MinGW Makefiles
-3. 编译 C++ 源文件 → 链接为 `build/game.wasm` + `build/game.js`（通过 POST_BUILD 自动拷贝到 `dist/`）
-4. 使用 `esbuild` 打包 `web/main.ts` 为 ESM 模块 → `dist/main.js`
+脚本会：
 
-> 构建完成后 `dist/` 目录应包含：`game.js`、`game.wasm`、`main.js`。
+1. 删除旧 `build/`，避免 CMake 缓存导致改配置不生效；
+2. 用 `emcmake` 生成 Release 构建并编译链接 `game.wasm` / `game.js`；
+3. 将 WASM 产物拷贝到 `dist/`；
+4. 用 esbuild 打包 `web/main.ts` 与 `web/editor.ts`。
+
+构建完成后 `dist/` 应包含 `game.js`、`game.wasm`、`main.js`、`editor.js`。
 
 ### 2. 启动本地服务器
 
@@ -44,216 +48,171 @@
 .\serve.bat
 ```
 
-脚本会启动 Python 3 内置 HTTP 服务器监听 3000 端口，浏览器打开：
-```
-http://localhost:3000/web/index.html
-```
+- 游戏：<http://localhost:3000/web/index.html>
+- 编辑器：<http://localhost:3000/web/editor.html>
 
-> 如果浏览器加载出来还是旧代码，请按 **Shift + F5（或 Ctrl + F5）** 强制刷新绕过 HTTP 缓存。
+`serve.py` 会禁用缓存；若仍加载旧代码，请按 **Shift + F5** 强制刷新。
 
 ## 操作说明
 
-画面左上角有完整操作提示 + 左侧实时元素映射面板。完整键位：
+| 按键 / 操作 | 功能 |
+|-------------|------|
+| `W` `A` `S` `D` / 方向键 | 玩家四向移动 |
+| 鼠标移动 | 改变玩家朝向（角色旁白色三角指示） |
+| 鼠标左键 | 发射当前元素的 **弱** 元素子弹 |
+| 鼠标右键 | 发射当前元素的 **强** 元素子弹 |
+| 数字键 `1`~`6` | 切换元素：火 / 水 / 雷 / 冰 / 风 / 岩 |
+| `Esc` | 暂停 / 恢复 |
+| 右上角暂停面板 | 继续、重新开始、返回主菜单 |
 
-| 按键 | 功能 |
-|------|------|
-| `W` / `A` / `S` / `D`（或方向键） | 玩家 4 向移动 |
-| 鼠标移动 | 改变玩家朝向（角色圆圈旁有白色小三角指向当前鼠标方向） |
-| 鼠标左键 | 沿朝向发射 **弱** 元素子弹 |
-| 鼠标右键 | 沿朝向发射 **强** 元素子弹 |
-| 数字键 `1` | 切换玩家元素为 **火（Pyro）** — 红色 |
-| 数字键 `2` | 切换玩家元素为 **水（Hydro）** — 深蓝色 |
-| 数字键 `3` | 切换玩家元素为 **雷（Electro）** — 紫色 |
-| 数字键 `4` | 切换玩家元素为 **冰（Cryo）** — 蓝白色 |
-| 数字键 `5` | 切换玩家元素为 **风（Anemo）** — 浅绿色（不可附着，仅作后手触发扩散） |
-| 数字键 `6` | 切换玩家元素为 **岩（Geo）** — 土黄色（不可附着，仅作后手触发结晶） |
-
-左侧元素映射面板会用 **2px 白框 + 8% 白色半透明底色** 高亮当前选中的元素。
+元素颜色：火红、水蓝、雷紫、冰蓝白、风浅绿、岩土黄。左侧面板高亮当前元素。
 
 ## 元素反应系统
 
-### 元素强度分级
+### 元素强度
 
-所有元素附着/子弹 payload 均按「理论 GU → 实际初始量 ×0.8 → 非线性持续时间 + 固定线性衰减」的原神模型统一查表，禁止手写 gauge/duration：
+所有附着与子弹载荷按「理论 GU → 实际初始量 ×0.8 → 非线性持续时间 + 线性衰减」统一查表：
 
-| 强度档位 | 理论 GU | 实际初始量 | 持续时间 | 衰减速率（/秒） |
-|----------|---------|------------|----------|-----------------|
-| Weak（弱） | 1.0 | 0.8 | 9.5 s | 0.8 / 9.5 ≈ 0.0842 |
-| Medium（中） | 1.5 | 1.2 | 10.75 s | 1.2 / 10.75 ≈ 0.1116 |
-| Strong（强） | 2.0 | 1.6 | 12.0 s | 1.6 / 12.0 ≈ 0.1333 |
-| ExtraStrong（超强） | 4.0 | 3.2 | 17.0 s | 3.2 / 17.0 ≈ 0.1882 |
+| 档位 | 理论 GU | 实际初始量 | 持续时间 | 衰减速率（/s） |
+|------|---------|------------|----------|----------------|
+| Weak | 1.0 | 0.8 | 9.5 s | ≈0.0842 |
+| Medium | 1.5 | 1.2 | 10.75 s | ≈0.1116 |
+| Strong | 2.0 | 1.6 | 12.0 s | ≈0.1333 |
+| ExtraStrong | 4.0 | 3.2 | 17.0 s | ≈0.1882 |
 
-> 预设敌人：Pyro / Hydro 为 Weak（0.8 / 9.5s），Cryo 为 Medium（1.2 / 10.75s）。
+### 同元素刷新
 
-### 同元素叠加规则
+命中元素与目标已有附着相同时刷新而非新增：
 
-当命中元素与目标已有附着元素**相同时**，执行刷新而非覆盖：
+- 元素量取较大者（弱命中不稀释光环）；
+- 衰减速率保持首次附着的值；
+- 按 `duration = gauge / decay_rate` 反算持续时间；
+- `initial_gauge` 同步刷新，量条始终从 100% 开始。
 
-- **元素量取较大者**：若补充元素的实际量 > 目标剩余量，则更新为补充量；否则保持不变（二者选其多，弱命中不稀释光环）。
-- **衰减速度不变**：更新元素量**不会改变主元素的衰减速度**（`decay_rate` 保持首次附着时的值）。
-- **持续时间反算**：仅按 `duration = gauge / decay_rate` 重新计算持续时间，保证 `gauge == decay_rate × duration` 不变量成立。
-- **UI 基线同步**：`initial_gauge` 在量更新时同步刷新，进度条满格对应新的量。
+### 元素消耗比（目标量 / 触发量）
 
-示例：弱水附着（gauge=0.8, decay=0.0842, dur=9.5s）→ 衰减到 0.4 时强水补充 → gauge→1.6, decay 保持 0.0842, dur→1.6/0.0842≈19s。
+- **1:2**：水→火、火→冰；
+- **1:1**：其余普通反应；
+- **1:0.5**：扩散与结晶（触发:目标 = 2:1）。
 
-### 克制比规则
+消耗后目标量 ≤ 0 则清除附着，否则保留余量。大多数反应后手元素不残留；**扩散例外**：风不被扣减，可链式消耗多个共存槽，但风本身仍不可附着。
 
-目标元素被 **触发元素（后手子弹）** 消耗时按以下比例：
-- **克制方向 1:2**：1 单位触发实际量 = 2 单位目标实际量（水→火、火→冰）
-- **被克方向 1:0.5**：1 单位触发实际量 = 0.5 单位目标实际量（火→水、冰→火）
-- **对等方向 1:1**：1 单位触发实际量 = 1 单位目标实际量（其余反应）
+### 水雷共存与感电
 
-消耗后目标 gauge 若 ≤ 0 则完全清除该附着元素，否则按比例扣减后保留。
+Hydro + Electro 进入双槽共存：
 
-**后手元素残留规则**：
-- 大多数反应 `consumes_trigger = true`，后手元素反应后不残留。
-- **扩散例外**：Anemo 的 `consumes_trigger = false`——风元素本身不被扣减，从而可以链式消耗目标的多个附着槽（水雷共存下同时触发雷扩散 + 水扩散），但 Anemo 最终仍不残留（不可附着元素）。
+- 每 1 秒结算一次感电 DoT，双方各扣 0.4 gauge，并产生一段剧变伤害；
+- 第三元素命中时按 **雷优先 → 水其次** 的顺序链式消耗；
+- 任一槽清空后退出共存并重置 DoT 计时。
 
-### 水雷共存与链式反应
+### 冻结
 
-Hydro 与 Electro 相遇进入**共存态**（双槽同时存在），而非一次性消耗：
-- 共存期间每 **1 秒** 触发一次感电 DoT，双方各扣 **0.4** gauge。
-- 若有第三元素命中（如火），按**雷优先 → 水其次**的顺序链式消耗：先与雷反应（超载），剩余火再与水反应（蒸发），同一帧可触发多个反应。
-- 反应过程中触发方（火）的剩余量直接丢弃，不残留。
+Cryo + Hydro 按 1:1 消耗并生成冻元素：
 
-### 冻结反应（Frozen）
+- 冻元素量 = 2 × 消耗量；未消耗完的水/冰作为**藏元素**保留；
+- 冻结中衰减速率从 0.4/s 起步，每秒 +0.1/s；解除后每秒 -0.2/s 回归 0.4/s；
+- 冻结期间：水/冰与对立藏元素继续生成冻元素；火/雷优先消耗藏冰再消耗冻元素；风优先扩散藏元素再扩散冻元素；岩消耗冻元素结晶；
+- 渲染上冻元素为亮淡蓝 `#BFFFFF`，敌人身体叠加淡蓝覆盖层。
 
-Cryo 与 Hydro 相遇按 **1:1** 消耗，生成**冻元素**（Freeze），目标进入冻结状态。
+### 附着 ICD
 
-- **冻元素量**：`冻元素量 = 2 × 消耗量`。例如 0.7 冰 + 1.0 水 → 消耗 0.7 → 冻元素量 = 1.4；余量（0.3 水）作为**藏元素**保留。
-- **动态衰减**：冻元素初始衰减速率 **0.4/s**，冻结期间每秒 **+0.1/s** 递增；冻结解除后每秒 **-0.2/s** 回归 0.4，为下次冻结做准备。
-- **藏元素共存**：冻元素与藏元素（藏水/藏冰）可共存，渲染为双光环（内圈冻元素 + 外圈藏元素）。
-- **冻结状态下第三元素的处理优先级**：
+每个目标独立维护 **7 元素 × 2 档位 = 14 组** `{timer, counter}`：
 
-  | 第三元素 | 行为 |
-  |----------|------|
-  | 水/冰 | 有对立藏元素时 1:1 反应生成冻元素（2× 量），余量不残留；无对立藏元素则附着为藏元素 |
-  | 火/雷 | 优先消耗藏冰，再消耗冻元素 |
-  | 风 | 优先扩散藏元素，再扩散冻元素（消耗比 2:1） |
-  | 草 | 与冻共存，不反应 |
-  | 岩 | 消耗冻元素（结晶） |
+- 分组 key = 触发元素 × 攻击档位，2 档独立计时；
+- 周期 2.5 s；首次命中启动计时；
+- 放行条件 `counter % 3 == 1`（第 1、4、7… 次命中），其余命中不挂元素也不触发反应；
+- 周期到点后 `counter` 归零，下次命中重新开始。
 
-- **可冻结配置**：`EnemyPreset.can_be_frozen` 字段控制该敌人是否可被冻结（默认 `true`）。
-- **渲染**：冻元素用更亮的淡蓝色（`#BFFFFF`）区分普通冰元素，冻结时敌人身体叠加淡蓝色半透明覆盖层。
+### 反应表
 
-### 元素附着 ICD（Internal Cooldown）
+`ReactionType` 枚举值同时作为位掩码 index（0~15，当前使用 1~13）：
 
-为避免高频攻击无限挂元素，每个目标实体独立维护 **7 元素 × 2 档位 = 14 组** 独立冷却计数器：
+| 反应（ID） | 元素组合（后手 → 先手） | 目标消耗量 / 触发量 | 备注 |
+|------------|--------------------------|----------------------|------|
+| 蒸发（1） | Hydro → Pyro | 2.0 | 增幅 ×2.0 |
+| 逆蒸发（2） | Pyro → Hydro | 0.5 | 增幅 ×1.5 |
+| 融化（3） | Pyro → Cryo | 2.0 | 增幅 ×2.0 |
+| 逆融化（4） | Cryo → Pyro | 0.5 | 增幅 ×1.5 |
+| 超载（5） | Pyro ↔ Electro | 1.0 | 剧变伤害，系数 2.0 |
+| 感电（6） | Electro ↔ Hydro | 共存 | 每 1 s 各扣 0.4，系数 1.2 |
+| 冻结（7） | Cryo ↔ Hydro | 1.0 | 生成冻元素（2× 消耗量） |
+| 超导（8） | Cryo ↔ Electro | 1.0 | 系数 1.0 |
+| 火扩散（9） | Anemo → Pyro | 0.5 | 风不消耗，可链式扩散 |
+| 水扩散（10） | Anemo → Hydro | 0.5 | 同上 |
+| 雷扩散（11） | Anemo → Electro | 0.5 | 同上 |
+| 冰扩散（12） | Anemo → Cryo | 0.5 | 同上 |
+| 结晶（13） | Geo → 可附着元素 | 0.5 | 掉落护盾晶片 |
 
-- **分组 key**：`(触发元素类型 × 攻击档位)`，Weak/Medium → 档 0，Strong/ExtraStrong → 档 1。
-- **周期**：2.5 秒。首次命中启动新一轮（timer=2.5s, counter=0）。
-- **放行条件**：`counter % 3 == 1`（即第 1、4、7、10… 次命中放行），其余命中被拦截（既不挂元素也不触发反应）。
-- 每次命中 `counter += 1`（含被拦截的命中）；周期到点后 `counter` 归零、`timer` 停表，下次命中重启。
+> 扩散拆成 4 个类型，使风命中水雷共存目标时可同时显示「雷扩散 + 水扩散」。
 
-### 已实现反应表
+### 多反应与不可附着元素
 
-`ReactionType` 枚举值同时作为**位掩码 index**（0~13，当前上限；位掩码字段为 uint16，预留扩展空间），支持一帧同时标记多个反应：
+- 同一帧的反应通过 `uint16` 位掩码累积，`RenderCommand` 拆成 `reaction_mask_lo/hi` 两字节传给 TS，每种反应独立飘字并堆叠显示。
+- **Anemo / Geo 不可附着**，只能作为后手触发扩散/结晶，命中后不残留；Pyro / Hydro / Electro / Cryo 可正常附着。
 
-| 反应名（ID=位索引） | 元素组合（后手 → 先手） | 消耗比 | 备注 |
-|--------------|--------------------------|--------|------|
-| 蒸发 Vaporize（1） | Hydro → Pyro | 1 : 2.0 | 水克火，目标火元素被双倍消耗 |
-| 蒸发 ReverseVaporize（2） | Pyro → Hydro | 1 : 0.5 | 火被水克，半效率消耗水 |
-| 融化 Melt（3） | Pyro → Cryo | 1 : 2.0 | 火克冰 |
-| 融化 ReverseMelt（4） | Cryo → Pyro | 1 : 0.5 | 冰被火克 |
-| 超载 Overload（5） | Pyro ↔ Electro | 1 : 1.0 | 双向对等 |
-| 感电 ElectroCharged（6） | Electro ↔ Hydro | 共存 | 双元素共存，每 1s 各扣 0.4 DoT |
-| 冻结 Frozen（7） | Cryo ↔ Hydro | 1 : 1.0 | 双向对等 |
-| 超导 Superconduct（8） | Cryo ↔ Electro | 1 : 1.0 | 双向对等 |
-| 火扩散 SwirlPyro（9） | Anemo → Pyro | 1 : 0.5 | 风:目标=2:1，风不消耗，可链式多扩散 |
-| 水扩散 SwirlHydro（10） | Anemo → Hydro | 1 : 0.5 | 同上 |
-| 雷扩散 SwirlElectro（11） | Anemo → Electro | 1 : 0.5 | 同上 |
-| 冰扩散 SwirlCryo（12） | Anemo → Cryo | 1 : 0.5 | 同上 |
-| 结晶 Crystallize（13） | Geo → Pyro/Hydro/Electro/Cryo | 1 : 1.0 | 单向（Geo 不可附着） |
+## 关卡、增益与敌人
 
-> 扩散拆分为 4 个独立反应类型，使水雷共存目标被风命中时可同时触发「雷扩散 + 水扩散」双飘字。
+- 关卡数据位于 `web/levels/levels.json`，可在编辑器中修改后导出覆盖；坐标均为 0~1 归一化值。
+- 通关后（`is_getbuff = true`）随机给出 3 个增益候选：
 
-### 多反应同时显示
+| 增益 | 效果 |
+|------|------|
+| 攻击强化 | 子弹伤害 +20% |
+| 疾速射击 | 攻击冷却 -15% |
+| 疾风步 | 移动速度 +15% |
+| 强健体魄 | 生命上限 +30 |
+| 治愈之光 | 立即回复 50% 生命 |
+| 反应强化 | 元素反应伤害 +25% |
+| 护盾扩容 | 护盾层数上限 +1 |
+| 元素精通 | 元素精通 +5 |
 
-同一帧可发生多个反应（如感电 DoT + 超载 + 蒸发），通过 **uint16 位掩码** 传递：
-
-- `ElementStatus::pending_reaction_mask` 每帧累积所有发生的反应（OR 叠加）。
-- `RenderCommand` 用 `reaction_mask_lo`（byte[18]）+ `reaction_mask_hi`（byte[23]）拼成完整 16 位掩码。
-- TS 侧解码位掩码，每个反应生成一条独立飘字，同帧多反应**上下堆叠**并各自渐隐。
-
-### 不可附着元素（仅后手触发）
-- **Anemo（风）、Geo（岩）**：永远不会作为附着状态挂在敌人身上，命中反应后不残留。扩散/结晶只在它们作后手子弹时触发。
-- 其余 **Pyro / Hydro / Electro / Cryo** 皆为可附着元素，命中无反应的目标会按元素强度表标准附着。
+- 敌人预设：`0` 火丘丘（Pyro/Weak）、`1` 水史莱姆（Hydro/Weak）、`2` 冰大怪（Cryo/Medium）、`3` Boss（Electro/Medium，A* 追击 + 远程射击）。
+- 岩结晶会掉落护盾晶片，拾取后增加护盾层数；护盾优先抵挡伤害。
 
 ## 目录结构
 
 ```
 GenshinElementReaction/
-├── build.bat                 # 一键：清缓存 + 配置 + 编 WASM + 编 TS
-├── serve.bat                 # 一键：Python HTTP 服务器 3000 端口
-├── CMakeLists.txt            # Emscripten 工具链 + POST_BUILD 拷贝到 dist
-├── .gitignore                # 忽略 build/ dist/ 等编译产物
-├── dist/                     # 最终浏览器产物（game.js/game.wasm/main.js）—— 由 build.bat 生成，不入库
-├── build/                    # CMake 构建缓存 —— 由 build.bat 生成，不入库
-│
-├── src/                      # C++ 游戏逻辑（ECS，编译为 WASM）
-│   ├── core/                 # ECS 核心
-│   │   ├── Entity.h          # Entity ID (uint32_t)
-│   │   ├── ComponentRegistry.h  # ComponentTypeID / ComponentMask 位掩码
-│   │   ├── ComponentPool.h   # IComponentPool + ComponentPool<T>（Sparse Set 稀疏集）
-│   │   └── World.h/.cpp      # 协调器：实体生命周期、组件 add/get/remove、query、系统调度
-│   ├── components/           # 纯数据组件（单一职责，组件间互不 include）
-│   │   ├── Transform.h Velocity.h Lifetime.h SphereCollider.h BoxCollider.h
-│   │   ├── ElementStatus.h   # 附着光环（双槽 aura + gauge + 反应位掩码 + 冻元素状态）
-│   │   ├── ElementICDStatus.h # 元素命中冷却（7×2 组 counter 槽）
-│   │   ├── ElementPayload.h  # 子弹载荷（元素类型 + ElementStrength 档位）
-│   │   ├── AttackPower.h     # 子弹攻击力（仅挂子弹实体）
-│   │   ├── Health.h          # 生命值（max_hp / current_hp）
-│   │   ├── DamageQueue.h     # 伤害事件队列（DamageEvent + 单例组件）
-│   │   ├── DamageNumberQueue.h # 伤害飘字队列
-│   │   ├── FacingDirection.h # 玩家朝向 dx/dy
-│   │   ├── IdentityTag.h     # 统一身份标签：Player / Enemy / Bullet
-│   │   └── RenderInfo.h      # 视觉半径 + RGB
-│   ├── systems/              # 系统逻辑（无状态，只读/写组件）
-│   │   ├── System.h          # System 抽象基类
-│   │   ├── InputSystem       # 移动、朝向、发射子弹、数字键切玩家元素
-│   │   ├── LifetimeSystem    # 子弹生命周期 countdown
-│   │   ├── MovementSystem    # Transform += Velocity * dt
-│   │   ├── CollisionSystem   # 子弹-敌人圆碰撞 + ICD 判定，写入 pending 元素/伤害
-│   │   ├── ElementReactionSystem  # 衰减 + 查表反应 + 感电 DoT + 链式消耗 + 冻结 + 反应位掩码
-│   │   ├── DamageSystem      # 消费 DamageQueue，扣血，生成飘字，处理死亡
-│   │   └── OutputSystem      # 打包为 36B RenderCommand 数组 + 血条 + 飘字供 TS 读取
-│   ├── gameplay/
-│   │   ├── SpawnPreset.h/.cpp  # spawn_player / spawn_enemy 工厂 + EnemyPreset 配置表
-│   │   ├── EnemyManager.h/.cpp # 敌人生成/移除/清空管理
-│   │   ├── BulletPool.h/.cpp   # 子弹对象池（POOL_SIZE=40，acquire/release 复用）
-│   │   └── wasm_api.cpp        # EMSCRIPTEN_BINDINGS：TS ↔ WASM 桥接
-│   └── utils/
-│       ├── ElementType.h     # 共享类型定义：ElementType/ElementStrength/ReactionType 枚举 + 强度参数表
-│       └── ElementColor.h    # ElementType → RGB 映射，角色/子弹/UI 颜色统一
-│
-└── web/                      # TypeScript 交互/渲染层（浏览器执行）
-    ├── index.html            # Canvas 容器 + import main.js
-    ├── types.ts              # RenderCommand 接口、ElementType/Strength 枚举、REACTION_NAMES
-    ├── render.ts             # Renderer：实体 + 元素光环 + 量条 + 多反应堆叠飘字 + UI 面板
-    └── main.ts               # 主循环 requestAnimationFrame + 键盘鼠标事件 + TS↔WASM 桥接
+├── build.bat / serve.bat / serve.py   # 构建与本地服务器
+├── CMakeLists.txt                     # Emscripten 构建配置
+├── dist/                              # 构建产物（game.js/wasm、main.js、editor.js）
+├── build/                             # CMake 构建缓存（不入库）
+├── benchmark/                         # 独立基准测试
+├── src/                               # C++ 游戏逻辑
+│   ├── core/                          # ECS：Entity、组件注册/稀疏集、World 调度
+│   ├── components/                    # 纯数据组件（含 singletonComponents 全局单例）
+│   ├── systems/                       # 无状态系统：输入/移动/碰撞/反应/伤害/AI/关卡/输出…
+│   ├── gameplay/                      # 生成预设、子弹池、敌人管理、关卡加载、增益、WASM API
+│   ├── utils/                         # 元素类型/颜色、随机数、A*、世界常量
+│   └── importFiles/                   # nlohmann/json 与自定义哈希表
+└── web/                               # TypeScript 交互与渲染
+    ├── index.html / main.ts / render.ts / types.ts
+    ├── editor.html / editor.ts        # 可视化关卡编辑器
+    ├── levels/                        # 关卡 JSON
+    └── assets/                        # 敌人/玩家贴图
 ```
 
-## 设计约束与工程约定
+## 设计约定
 
-- **组件单一职责**：组件仅包含 POD 数据 + 少量自身数据的查询/写入工具方法，业务逻辑完全在 System 中。
-- **组件正交**：组件之间互不 include，共享类型（如 `ElementType`）抽到 `utils/`，避免循环依赖。
-- **组合优于继承**：实体类型差异（Player / Enemy / Bullet）通过 `IdentityTag` + 组件组合区分，不用类继承。
-- **子弹对象池**：预分配 40 个子弹实体，`acquire`/`release` 复用，避免频繁创建/销毁。
-- **RenderCommand 36 字节对齐**：C++ 与 TS 共享的帧数据内存布局严格一致，字段增减需两端同步。
-- **组件存储 Sparse Set**：稀疏索引数组 + 稠密数组实现高缓存局部性，`query<Component...>` 遍历高效。
-- **实体 ID 栈式回收**：`create_entity` 从 `m_free_ids` 栈里复用已销毁的 ID。
-- **系统执行顺序固定**：Input → Lifetime → Movement → Collision → ElementReaction → Output，每帧严格按此顺序调度。
-- **元素→颜色集中化**：所有元素色值来自 `get_element_color()`（utils/ElementColor.h）。
-- **类型定义集中化**：所有元素枚举/强度参数来自 `utils/ElementType.h`，组件和系统共享。
+- 组件只存数据，业务逻辑集中在 System；组件之间不互相 include，共享类型放在 `utils/`。
+- 实体差异用 `IdentityTag` + 组件组合表达，不用继承。
+- 组件池为 Sparse Set；实体 ID 从空闲栈复用。
+- 子弹使用对象池（40 个），生成统一走 `spawn_bullet`，归还统一走 `release_bullet_entity`。
+- `RenderCommand` 固定 36 字节，与 TS 逐字节对齐；其他渲染数据走独立通道，字段变更需两端同步。
+- 世界坐标 `1000 × 700`，原点在左上角，Y 轴向下。
+- 系统顺序固定：AttackCooldown → Input → Lifetime → EnemyAI → Movement → Collision → Pickup → ElementReaction → Damage → Level → Output。
+- 元素色统一来自 `get_element_color()`；元素枚举与强度参数统一来自 `utils/ElementType.h`。
 
 ## TODO
 
-- [✔] 玩家/敌人生命值组件（Health）与伤害结算（增幅反应倍率、直射伤害、伤害飘字）
-- [✔] 冻结反应控制（冻元素生成、动态衰减、藏元素共存、冻结状态反应优先级）
-- [ ] 超载范围爆炸 / 超导减物抗 等剧变反应具体效果
-- [ ] 敌人 AI 与自动生成波次
-- [ ] 设计肉鸽关卡
-- [ ] 扩散 AoE、草原核、结晶护盾的实体实现
+- [✔] 玩家/敌人血量、伤害结算与伤害飘字
+- [✔] 冻结、扩散、结晶、感电等反应与控制
+- [✔] 敌人 AI（三态状态机、巡逻、A* 追击、逃跑、远程攻击）
+- [✔] 波次关卡、增益选择、计分与胜负结算
+- [✔] 可视化关卡编辑器
+- [ ] 超载范围爆炸、超导减物抗等剧变反应的具体效果
+- [ ] 扩散 AoE、草原核、结晶护盾的实体化表现
+- [ ] 肉鸽关卡与更多敌人类型
 
 ## License
 

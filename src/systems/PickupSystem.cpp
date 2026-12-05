@@ -8,6 +8,10 @@
 #include <vector>
 #include <algorithm>
 
+// 函数功能：消费 PlayerTouchPickup 事件，执行道具效果并销毁被拾取实体。
+// 参数：world — ECS 世界
+// 参数：dt — 未使用
+// 返回值：无
 void PickupSystem::update(World& world, float dt) {
     (void)dt;
 

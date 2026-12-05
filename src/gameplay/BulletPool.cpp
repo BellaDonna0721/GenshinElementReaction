@@ -10,8 +10,9 @@
 
 BulletPool g_bullet_pool;
 
-// ========== BulletPool ==========
-
+// 函数功能：预创建 POOL_SIZE 个空实体并全部标记未占用
+// 参数：world — 世界
+// 返回值：无
 void BulletPool::preallocate(World& world) {
     m_entities.clear();
     m_in_use.clear();
@@ -21,6 +22,9 @@ void BulletPool::preallocate(World& world) {
     }
 }
 
+// 函数功能：取一个空闲实体
+// 参数：无
+// 返回值：空闲实体 ID；池满返回 INVALID_ENTITY
 Entity BulletPool::acquire() {
     for (int i = 0; i < (int)m_entities.size(); ++i) {
         if (!m_in_use[i]) {
@@ -31,6 +35,9 @@ Entity BulletPool::acquire() {
     return INVALID_ENTITY;
 }
 
+// 函数功能：把实体标记为池内空闲（仅标记，不拆组件）
+// 参数：e — 待归还实体
+// 返回值：无
 void BulletPool::release(Entity e) {
     for (int i = 0; i < (int)m_entities.size(); ++i) {
         if (m_entities[i] == e && m_in_use[i]) {
@@ -40,13 +47,18 @@ void BulletPool::release(Entity e) {
     }
 }
 
+// 函数功能：判断实体是否属于本池
+// 参数：e — 待判断实体
+// 返回值：属于本池返回 true
 bool BulletPool::is_pooled(Entity e) const {
     for (auto id : m_entities) if (id == e) return true;
     return false;
 }
 
-// ========== 共享工具：归还子弹实体到对象池 ==========
-
+// 函数功能：归还子弹实体——池内成员拆除全部子弹组件后标记空闲，非池内实体直接销毁
+// 参数：world — 世界
+// 参数：e — 待归还实体
+// 返回值：无
 void release_bullet_entity(World& world, Entity e) {
     if (!g_bullet_pool.is_pooled(e)) {
         world.destroy_entity(e);
@@ -63,8 +75,18 @@ void release_bullet_entity(World& world, Entity e) {
     g_bullet_pool.release(e);
 }
 
-// ========== 公共子弹工厂：所有子弹的唯一生成入口 ==========
-//  全量写入 7 个组件，保证对象池复用时不继承旧阵营/颜色/载荷等脏数据。
+// 函数功能：生成一颗子弹并全量装配 Transform/Velocity/Lifetime/ElementPayload/SphereCollider/IdentityTag/RenderInfo
+// 参数：world — 世界
+// 参数：from_x/from_y — 发射点世界坐标
+// 参数：dir_x/dir_y — 单位飞行方向
+// 参数：spawn_offset — 出生点沿方向的偏移（避免出生即与发射者碰撞箱重叠）
+// 参数：speed — 子弹速度（像素/秒）
+// 参数：damage — 单发基础伤害
+// 参数：elem — 元素载荷类型（None 即无元素子弹）
+// 参数：strength — 元素强度
+// 参数：r/g/b — 子弹渲染颜色
+// 参数：faction — 阵营（Player 命中敌人，Enemy 命中玩家）
+// 返回值：装配好的子弹实体；池满返回 INVALID_ENTITY
 Entity spawn_bullet(World& world, float from_x, float from_y,
                         float dir_x, float dir_y, float spawn_offset,
                         float speed, float damage,

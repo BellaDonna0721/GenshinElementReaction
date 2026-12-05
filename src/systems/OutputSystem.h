@@ -5,8 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-// 渲染命令：C++ → WASM线性内存 → TypeScript Canvas 之间的 36 字节精确协议
-// 任意一边字段顺序/大小改动，另一边必须同步！
+// 渲染命令：C++ → WASM 线性内存 → TS Canvas 的 36 字节协议，字段顺序/大小必须两端同步。
 struct RenderCommand {
     float   x, y;           //[0,8)    圆心坐标（像素）
     float   radius;         //[8,12)   渲染半径（像素）
@@ -28,10 +27,7 @@ static_assert(sizeof(RenderCommand) == 36, "RenderCommand 必须保持 36 字节
 
 extern std::vector<RenderCommand> g_render_commands;
 
-// =====================================================================
-//  血条数据（独立于 36 字节 RenderCommand，走单独通道）
-//  OutputSystem 填充，TS 侧读取并在实体头顶绘制血条
-// =====================================================================
+// 血条通道（独立于 RenderCommand）：OutputSystem 填充，TS 在实体头顶绘制。
 struct HealthBarInfo {
     float   x, y;       // 血条中心坐标（TS 侧据此定位，通常在实体头顶）
     float   width;      // 血条总宽度（像素）
@@ -41,26 +37,10 @@ struct HealthBarInfo {
 
 extern std::vector<HealthBarInfo> g_health_bars;
 
-// =====================================================================
-//  伤害飘字数据（独立通道）
-//  DamageSystem 写入 DamageNumberQueue（单例组件），wasm_api 直接读取组件
-//  中的 vector 供 TS 渲染。TS 侧负责渐隐 + 上浮动画。
-//  结构体 DamageNumber 定义见 DamageNumberQueue.h。
-// =====================================================================
+// 伤害飘字：DamageSystem 写 DamageNumberQueue 单例组件，wasm_api 直接读取，
+// TS 负责渐隐 + 上浮；结构体见 DamageNumberQueue.h。
 
-// =====================================================================
-//  墙体渲染数据（独立通道，走矩形而非圆形，不占用 36 字节 RenderCommand）
-//  OutputSystem 收集 Identity=Wall 的实体写入，TS 侧绘制填充矩形+描边
-//  字节布局（20 字节）：
-//    [0,4)   x       (f32)  矩形中心 X
-//    [4,8)   y       (f32)  矩形中心 Y
-//    [8,12)  width   (f32)  矩形宽
-//    [12,16) height  (f32)  矩形高
-//    [16]    r       (u8)
-//    [17]    g       (u8)
-//    [18]    b       (u8)
-//    [19]    a       (u8)
-// =====================================================================
+// 墙体通道（20 字节，不占用 RenderCommand）：x/y/width/height 为 f32，后接 RGBA 各一字节。
 struct WallRenderInfo {
     float   x, y;
     float   width, height;
@@ -69,23 +49,13 @@ struct WallRenderInfo {
 
 extern std::vector<WallRenderInfo> g_walls;
 
-// =====================================================================
-//  命中特效数据（独立通道）
-//  CollisionSystem 写入 HitFxQueue（单例组件），wasm_api 直接读取组件中的
-//  vector 供 TS 渲染。TS 侧负责三层动画（闪光 + 扩散光环 + 迸溅粒子）。
-//
-//  字节布局（16 字节）：
-//    [0,4)   x          (f32)  命中点 X
-//    [4,8)   y          (f32)  命中点 Y
-//    [8]     r          (u8)
-//    [9]     g          (u8)
-//    [10]    b          (u8)
-//    [11]    hit_type   (u8)   0=命中敌人  1=命中墙体
-//    [12,16) scale      (f32)  尺寸系数（敌人按半径自适应）
-//  结构体定义见 HitFxQueue.h（HitFx）。
-// =====================================================================
+// 命中特效通道（16 字节）：x/y/scale 为 f32，r/g/b/hit_type 各一字节（hit_type 0=实体 1=墙）；
+// 由 OutputSystem 写 HitFxQueue，wasm_api 直接读取，结构体见 HitFxQueue.h。
 
+// OutputSystem：流水线最后一步，把本帧实体打包成渲染/血条/墙体通道，
+// 并消费 HitEventQueue 生成特效、归池子弹。
 class OutputSystem : public System {
 public:
+    // 构建本帧全部渲染数据。
     void update(World& world, float dt) override;
 };

@@ -1,10 +1,5 @@
-// =====================================================================
-//  关卡编辑器 —— 独立于游戏页面，不加载 wasm
-//  数据格式与 web/levels/levels.json 完全一致：
-//    level_id, is_getbuff, player_spawn{x,y}, walls[{x,y,w,h}],
-//    waves[{delay, spawns:[{preset_id,x,y}]}]
-//  所有坐标归一化到 0~1（存比例，画布缩放不影响数据）
-// =====================================================================
+// 关卡编辑器：独立页面，不加载 wasm，负责编辑并导入/导出 levels/levels.json。
+// 数据格式：level_id、is_getbuff、player_spawn{x,y}、walls[{x,y,w,h}]、waves[{delay,spawns:[{preset_id,x,y}]}]；坐标均为 0~1 归一化。
 
 const WORLD_W = 1000;
 const WORLD_H = 700;
@@ -34,7 +29,7 @@ const PRESET_RADIUS: Record<number, number> = {
   0: 20, 1: 20, 2: 22, 3: 36,
 };
 
-// ===== 数据类型（与 levels.json 对齐）=====
+// 数据类型（与 levels.json 对齐）
 interface Wall { x: number; y: number; w: number; h: number; }
 interface EnemySpawn { preset_id: number; x: number; y: number; }
 interface Wave { delay: number; spawns: EnemySpawn[]; }
@@ -58,7 +53,7 @@ type Tool = 'select' | 'wall' | 'enemy' | 'spawn' | 'delete';
 // 墙体缩放手柄：4 条边（单方向拉伸）+ 4 个角（等比例缩放）
 type ResizeHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
-// ===== 全局状态 =====
+// 全局状态
 let levels: Level[] = [];
 let currentLevelIndex = 0;
 let currentTool: Tool = 'select';
@@ -76,39 +71,64 @@ let dragMoved = false;
 let resizeHandle: ResizeHandle | null = null;
 let resizeStartWall: Wall | null = null;  // 缩放开始时墙体快照（归一化坐标）
 
-// ===== DOM 引用 =====
+// DOM 引用
 const canvas = document.getElementById('editorCanvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const statusBar = document.getElementById('statusBar')!;
 
-// ===== 坐标转换 =====
-// 画布像素 → 归一化（0~1）
-// 注意：游戏渲染端直接把世界坐标当作 canvas 坐标使用（render.ts 未做 Y 翻转），
-// 因此归一化 y=0 对应画布顶部，y=1 对应画布底部，与 canvas 坐标系一致，无需翻转。
+// 函数功能：画布像素 → 归一化坐标（游戏端 Y 向下为正，无需翻转）
+// 参数：px — 画布 X
+// 参数：py — 画布 Y
+// 返回值：{x,y} 归一化坐标
 function pixelToNorm(px: number, py: number): { x: number; y: number } {
   return { x: px / WORLD_W, y: py / WORLD_H };
 }
-// 归一化 → 画布像素
+// 函数功能：归一化坐标 → 画布像素
+// 参数：nx — 归一化 X
+// 参数：ny — 归一化 Y
+// 返回值：{x,y} 画布像素坐标
 function normToPixel(nx: number, ny: number): { x: number; y: number } {
   return { x: nx * WORLD_W, y: ny * WORLD_H };
 }
 
-// ===== 工具函数：圆/矩形命中检测 =====
+// 函数功能：判断点是否落在以 (cx,cy) 为中心、w×h 的矩形内
+// 参数：px — 点 X
+// 参数：py — 点 Y
+// 参数：cx — 矩形中心 X
+// 参数：cy — 矩形中心 Y
+// 参数：w — 宽
+// 参数：h — 高
+// 返回值：命中返回 true
 function pointInRect(px: number, py: number, cx: number, cy: number, w: number, h: number): boolean {
   return px >= cx - w / 2 && px <= cx + w / 2 && py >= cy - h / 2 && py <= cy + h / 2;
 }
+// 函数功能：判断点是否落在圆内
+// 参数：px — 点 X
+// 参数：py — 点 Y
+// 参数：cx — 圆心 X
+// 参数：cy — 圆心 Y
+// 参数：r — 半径
+// 返回值：命中返回 true
 function pointInCircle(px: number, py: number, cx: number, cy: number, r: number): boolean {
   const dx = px - cx, dy = py - cy;
   return dx * dx + dy * dy <= r * r;
 }
 
-// ===== 获取当前关卡 =====
+// 函数功能：取当前编辑的关卡
+// 参数：无
+// 返回值：当前关卡对象
 function curLevel(): Level {
   return levels[currentLevelIndex];
 }
 
-// ===== 膨胀预览：复刻 C++ PathFinder::build_grid =====
-// 点到轴对齐矩形（中心 rx,ry，半宽 hw，半高 hh）的最近距离平方（像素）
+// 函数功能：点到轴对齐矩形的最近距离平方（膨胀预览用）
+// 参数：px — 点 X
+// 参数：py — 点 Y
+// 参数：rx — 矩形中心 X
+// 参数：ry — 矩形中心 Y
+// 参数：hw — 半宽
+// 参数：hh — 半高
+// 返回值：距离平方（像素²）
 function pointRectDistSq(px: number, py: number, rx: number, ry: number, hw: number, hh: number): number {
   const cx = px < rx - hw ? rx - hw : (px > rx + hw ? rx + hw : px);
   const cy = py < ry - hh ? ry - hh : (py > ry + hh ? ry + hh : py);
@@ -116,7 +136,9 @@ function pointRectDistSq(px: number, py: number, rx: number, ry: number, hw: num
   return dx * dx + dy * dy;
 }
 
-// 按 PATH_AGENT_CLEARANCE 几何膨胀：返回 blocked[y][x]，true=不可通行（墙+膨胀带+边界）
+// 函数功能：按 PATH_AGENT_CLEARANCE 几何膨胀，复刻 C++ PathFinder::build_grid
+// 参数：walls — 墙体列表（归一化坐标）
+// 返回值：blocked[y][x]，true 表示不可通行（墙+膨胀带+边界）
 function buildExpandMask(walls: Wall[]): boolean[][] {
   const clearSq = PATH_AGENT_CLEARANCE * PATH_AGENT_CLEARANCE;
   const blocked: boolean[][] = [];
@@ -141,7 +163,10 @@ function buildExpandMask(walls: Wall[]): boolean[][] {
   return blocked;
 }
 
-// 把不可通行格标红（墙体随后由 render 中的墙绘制覆盖，红色只显现在膨胀带与边界）
+// 函数功能：把不可通行格标红（墙体随后覆盖自身格，红色只显现在膨胀带与边界）
+// 参数：ctx — 画布上下文
+// 参数：blocked — 膨胀掩码
+// 返回值：无
 function drawExpandMask(ctx: CanvasRenderingContext2D, blocked: boolean[][]): void {
   ctx.fillStyle = 'rgba(255, 60, 60, 0.32)';
   for (let cy = 0; cy < PATH_GRID_H; cy++) {
@@ -153,7 +178,9 @@ function drawExpandMask(ctx: CanvasRenderingContext2D, blocked: boolean[][]): vo
   }
 }
 
-// ===== 渲染 =====
+// 函数功能：重绘编辑器画布（网格、膨胀预览、墙体、敌人、出生点、拖拽预览）
+// 参数：无
+// 返回值：无
 function render(): void {
   ctx.clearRect(0, 0, WORLD_W, WORLD_H);
 
@@ -272,6 +299,13 @@ function render(): void {
   }
 }
 
+// 函数功能：绘制五角星标记
+// 参数：cx — 中心 X
+// 参数：cy — 中心 Y
+// 参数：outerR — 外半径
+// 参数：innerR — 内半径
+// 参数：color — 填充色
+// 返回值：无
 function drawStar(cx: number, cy: number, outerR: number, innerR: number, color: string): void {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {
@@ -290,7 +324,10 @@ function drawStar(cx: number, cy: number, outerR: number, innerR: number, color:
   ctx.stroke();
 }
 
-// ===== 命中检测：找到点击位置的元素 =====
+// 函数功能：命中检测，按敌人→墙体→出生点的优先级返回点击目标
+// 参数：px — 画布 X
+// 参数：py — 画布 Y
+// 返回值：命中的选中目标，未命中为 null
 function hitTest(px: number, py: number): Selection {
   const lvl = curLevel();
   // 优先检测敌人（小目标放前面）
@@ -321,10 +358,12 @@ function hitTest(px: number, py: number): Selection {
   return null;
 }
 
-// ===== 墙体缩放手柄 =====
+// 墙体缩放手柄
 const HANDLE_HALF = 5;  // 手柄正方形的半边长（像素），同时也是命中半径
 
-// 获取墙体 8 个手柄的画布像素坐标
+// 函数功能：计算墙体 8 个缩放手柄的画布像素坐标
+// 参数：w — 墙体（归一化坐标）
+// 返回值：8 个手柄的标识与坐标
 function getWallHandles(w: Wall): { handle: ResizeHandle; x: number; y: number }[] {
   const c = normToPixel(w.x, w.y);
   const hw = (w.w * WORLD_W) / 2;
@@ -341,7 +380,10 @@ function getWallHandles(w: Wall): { handle: ResizeHandle; x: number; y: number }
   ];
 }
 
-// 命中检测：鼠标是否落在某个手柄上（仅当选了墙时）
+// 函数功能：判断鼠标是否落在某个缩放手柄上（仅在选中墙时有效）
+// 参数：px — 画布 X
+// 参数：py — 画布 Y
+// 返回值：命中的手柄标识，未命中为 null
 function hitTestHandle(px: number, py: number): ResizeHandle | null {
   if (selection?.kind !== 'wall') return null;
   const w = curLevel().walls[selection.index];
@@ -361,7 +403,9 @@ const HANDLE_CURSOR: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', se: 'nwse-resize',
 };
 
-// ===== 鼠标事件 =====
+// 函数功能：把鼠标事件坐标换算为画布像素坐标
+// 参数：e — 鼠标事件
+// 返回值：{x,y} 画布像素坐标
 function getCanvasPos(e: MouseEvent): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect();
   return {
@@ -370,6 +414,9 @@ function getCanvasPos(e: MouseEvent): { x: number; y: number } {
   };
 }
 
+// 函数功能：画布按下：按当前工具处理选择/删除/放敌人/放出生点，或进入拖拽
+// 参数：e — 鼠标事件
+// 返回值：无
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return; // 仅左键
   const pos = getCanvasPos(e);
@@ -405,6 +452,9 @@ canvas.addEventListener('mousedown', (e) => {
   // wall 工具在 mousemove/mouseup 处理
 });
 
+// 函数功能：画布移动：优先处理缩放拖拽，否则更新光标或拖动选中目标
+// 参数：e — 鼠标事件
+// 返回值：无
 canvas.addEventListener('mousemove', (e) => {
   const pos = getCanvasPos(e);
 
@@ -436,6 +486,9 @@ canvas.addEventListener('mousemove', (e) => {
   if (currentTool === 'wall') render();
 });
 
+// 函数功能：画布抬起：结束缩放拖拽，或在画墙模式下完成创建
+// 参数：e — 鼠标事件
+// 返回值：无
 canvas.addEventListener('mouseup', (e) => {
   if (!isDragging) return;
   const pos = getCanvasPos(e);
@@ -463,6 +516,9 @@ canvas.addEventListener('mouseup', (e) => {
   render();
 });
 
+// 函数功能：右键菜单：屏蔽默认菜单并删除命中的元素
+// 参数：e — 鼠标事件
+// 返回值：无
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   // 右键删除
@@ -473,7 +529,10 @@ canvas.addEventListener('contextmenu', (e) => {
   }
 });
 
-// ===== 工具操作 =====
+// 函数功能：在当前波次的点击位置放置敌人（无波次时先建一波）
+// 参数：px — 画布 X
+// 参数：py — 画布 Y
+// 返回值：无
 function placeEnemy(px: number, py: number): void {
   const lvl = curLevel();
   if (lvl.waves.length === 0) {
@@ -493,6 +552,12 @@ function placeEnemy(px: number, py: number): void {
   render();
 }
 
+// 函数功能：由拖拽起止点创建墙体（过小则忽略）
+// 参数：x1 — 起点 X
+// 参数：y1 — 起点 Y
+// 参数：x2 — 终点 X
+// 参数：y2 — 终点 Y
+// 返回值：无
 function createWall(x1: number, y1: number, x2: number, y2: number): void {
   const cx = (x1 + x2) / 2;
   const cy = (y1 + y2) / 2;
@@ -512,6 +577,10 @@ function createWall(x1: number, y1: number, x2: number, y2: number): void {
   render();
 }
 
+// 函数功能：把选中的墙/敌人/出生点移动到指定画布位置
+// 参数：px — 画布 X
+// 参数：py — 画布 Y
+// 返回值：无
 function moveSelection(px: number, py: number): void {
   const lvl = curLevel();
   const n = pixelToNorm(px, py);
@@ -528,7 +597,10 @@ function moveSelection(px: number, py: number): void {
   render();
 }
 
-// 墙体缩放：边手柄单方向拉伸，角手柄等比例缩放
+// 函数功能：按手柄方向缩放墙体（边手柄单向拉伸，角手柄等比缩放）
+// 参数：mx — 鼠标画布 X
+// 参数：my — 鼠标画布 Y
+// 返回值：无
 function resizeWall(mx: number, my: number): void {
   if (!resizeHandle || !resizeStartWall) return;
   const MIN_SIZE = 6;  // 最小边长（像素），防止缩成负值
@@ -592,6 +664,9 @@ function resizeWall(mx: number, my: number): void {
   render();
 }
 
+// 函数功能：删除选中的墙/敌人；出生点不可删除，重置为默认位置
+// 参数：sel — 要删除的选中目标
+// 返回值：无
 function deleteSelection(sel: Selection): void {
   if (!sel) return;
   const lvl = curLevel();
@@ -608,11 +683,16 @@ function deleteSelection(sel: Selection): void {
   render();
 }
 
+// 函数功能：把数值四舍五入到 4 位小数（归一化坐标取整）
+// 参数：v — 原始数值
+// 返回值：保留 4 位小数的数值
 function round4(v: number): number {
   return Math.round(v * 10000) / 10000;
 }
 
-// ===== 属性面板 =====
+// 函数功能：重绘右侧属性面板并绑定字段修改事件
+// 参数：无
+// 返回值：无
 function updateSelProps(): void {
   const div = document.getElementById('selProps')!;
   if (!selection) {
@@ -682,7 +762,9 @@ function updateSelProps(): void {
   if (delBtn) delBtn.addEventListener('click', () => deleteSelection(selection));
 }
 
-// ===== 波次列表 =====
+// 函数功能：重建波次列表及 delay 输入、删除按钮的交互
+// 参数：无
+// 返回值：无
 function refreshWaveList(): void {
   const list = document.getElementById('waveList')!;
   const lvl = curLevel();
@@ -725,7 +807,9 @@ function refreshWaveList(): void {
   });
 }
 
-// ===== 关卡选择器 =====
+// 函数功能：重建关卡下拉列表并选中当前关卡
+// 参数：无
+// 返回值：无
 function refreshLevelSelect(): void {
   const sel = document.getElementById('levelSelect') as HTMLSelectElement;
   sel.innerHTML = '';
@@ -738,6 +822,9 @@ function refreshLevelSelect(): void {
   sel.value = String(currentLevelIndex);
 }
 
+// 函数功能：切换当前编辑关卡并刷新全部面板
+// 参数：idx — 目标关卡下标
+// 返回值：无
 function switchLevel(idx: number): void {
   currentLevelIndex = idx;
   activeWaveIndex = 0;
@@ -749,13 +836,18 @@ function switchLevel(idx: number): void {
   render();
 }
 
+// 函数功能：把关卡级属性（level_id、is_getbuff）同步到输入控件
+// 参数：无
+// 返回值：无
 function updateLevelProps(): void {
   const lvl = curLevel();
   (document.getElementById('propLevelId') as HTMLInputElement).value = String(lvl.level_id);
   (document.getElementById('propIsGetbuff') as HTMLInputElement).checked = lvl.is_getbuff;
 }
 
-// ===== JSON 导入 / 导出 =====
+// 函数功能：把 levels 序列化为 levels.json 并触发下载
+// 参数：无
+// 返回值：无
 function exportJSON(): void {
   const text = JSON.stringify(levels, null, 2);
   const blob = new Blob([text], { type: 'application/json' });
@@ -770,6 +862,9 @@ function exportJSON(): void {
   setStatus('已导出 levels.json，请覆盖到 web/levels/ 目录后刷新游戏');
 }
 
+// 函数功能：解析 JSON 文本并替换关卡数据，字段缺失时填默认值
+// 参数：text — levels.json 文本
+// 返回值：无
 function importJSON(text: string): void {
   try {
     const data = JSON.parse(text);
@@ -803,7 +898,9 @@ function importJSON(text: string): void {
   }
 }
 
-// ===== 工具切换 =====
+// 函数功能：切换当前工具、刷新按钮高亮并显示对应操作提示
+// 参数：t — 目标工具
+// 返回值：无
 function setTool(t: Tool): void {
   currentTool = t;
   document.querySelectorAll('.tool-btn').forEach(b => {
@@ -819,17 +916,23 @@ function setTool(t: Tool): void {
   setStatus(hints[t]);
 }
 
+// 函数功能：在底部状态栏显示提示文本
+// 参数：s — 提示文本
+// 返回值：无
 function setStatus(s: string): void {
   statusBar.textContent = s;
 }
 
-// ===== 初始化 =====
+// 函数功能：绑定工具/关卡/波次/导入导出与快捷键事件，并加载 levels.json
+// 参数：无
+// 返回值：无
 async function init(): Promise<void> {
   // 绑定工具按钮
   document.querySelectorAll('.tool-btn').forEach(b => {
     b.addEventListener('click', () => setTool((b as HTMLElement).dataset.tool as Tool));
   });
 
+  // 敌人预设切换
   (document.getElementById('presetSelect') as HTMLSelectElement).addEventListener('change', (e) => {
     currentPreset = parseInt((e.target as HTMLSelectElement).value, 10);
     if (currentTool === 'enemy') setTool('enemy');

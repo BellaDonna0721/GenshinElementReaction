@@ -1,16 +1,8 @@
 #pragma once
 #include "../utils/ElementType.h"
 
-// =====================================================================
-//  RangedAttack —— 远程射击行为组件
-//
-//  挂载实体在 Chase 追击态下，周期性朝玩家发射子弹。
-//  仅 EnemyAISystem 的 Chase 分支消费：每帧递减 remaining，就绪且玩家
-//  在射程内则触发一次射击并重置冷却；Patrol / Flee 态不射击，冻结时
-//  整个 AI 行为被 continue 跳过，自然也不会射击。
-//
-//  element 字段取 EnemyPreset.element：决定子弹颜色与伤害飘字颜色，
-// =====================================================================
+// RangedAttack —— 远程射击行为：仅 EnemyAISystem 的 Chase 分支消费，周期性朝玩家发弹。
+// 每帧递减 remaining，就绪且玩家在 range 内则射击并重置冷却；Patrol/Flee 与冻结态不射击。
 struct RangedAttack {
     // —— 配置段（真源：EnemyPreset；运行时只读）——
     float       cooldown = 1.2f;              // 射击间隔（秒）

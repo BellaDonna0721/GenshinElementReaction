@@ -17,7 +17,9 @@
 #include "../utils/Random.h"
 #include <algorithm>
 
-// 根据 preset_id 获取敌人预设（与 wasm_spawn_enemy 的映射一致）
+// 函数功能：按 preset_id 取敌人预设（与 wasm_spawn_enemy 的映射一致）。
+// 参数：preset_id — 预设编号
+// 返回值：预设指针；未知编号返回 nullptr
 static const EnemyPreset* get_preset_by_id(int preset_id) {
     switch (preset_id) {
         case 0: return &ENEMY_PYRO;
@@ -28,8 +30,9 @@ static const EnemyPreset* get_preset_by_id(int preset_id) {
     }
 }
 
-// 由 gs->level 推导当前关卡在 levels 数组中的索引（0-based）
-// 单一权威来源：所有关卡索引只从这里取，禁止各处自行 (level-1)%size 散写
+// 函数功能：由 gs->level 推导关卡索引（0-based），作为所有关卡索引的唯一来源。
+// 参数：world — ECS 世界
+// 返回值：levels 数组下标
 int LevelSystem::level_index(World& world) const {
     const auto& levels = get_levels();
     if (levels.empty()) return 0;
@@ -41,6 +44,9 @@ int LevelSystem::level_index(World& world) const {
     return idx;
 }
 
+// 函数功能：重置全部关卡进度并回到第 1 关（玩家从 base 恢复出厂属性）。
+// 参数：world — ECS 世界
+// 返回值：无
 void LevelSystem::reset(World& world) {
     GameState* gs = world.get_component<GameState>(0);
     if (gs) {
@@ -62,6 +68,11 @@ void LevelSystem::reset(World& world) {
     load_level(world, 1, true);
 }
 
+// 函数功能：加载指定关卡：重建墙体/道具，定位玩家，重置波次并构建寻路网格。
+// 参数：world — ECS 世界
+// 参数：level_number — 关卡编号（1-based）
+// 参数：reset_hp — true 时从 base 恢复全部玩家运行时字段并回满血
+// 返回值：无
 void LevelSystem::load_level(World& world, int level_number, bool reset_hp) {
     const auto& levels = get_levels();
     if (levels.empty()) return;
@@ -152,11 +163,14 @@ void LevelSystem::load_level(World& world, int level_number, bool reset_hp) {
         break;
     }
 
-    // === 构建路径网格 ===
+    // 构建路径网格
     // 关卡墙矩形 → PathFinder 内部 grid，Boss Chase 态 A* 依赖
     PathFinder::build_grid(cfg.walls);
 }
 
+// 函数功能：刷出当前波次的全部敌人，并推进波次索引。
+// 参数：world — ECS 世界
+// 返回值：无
 void LevelSystem::start_wave(World& world) {
     GameState* gs = world.get_component<GameState>(0);
     if (!gs) return;
@@ -182,6 +196,10 @@ void LevelSystem::start_wave(World& world) {
     gs->wave_spawned = true;
 }
 
+// 函数功能：推进波次刷怪状态机并判定通关。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void LevelSystem::update(World& world, float dt) {
     GameState* gs = world.get_component<GameState>(0);
     if (!gs) return;
@@ -197,10 +215,7 @@ void LevelSystem::update(World& world, float dt) {
     if (levels.empty()) return;
     const LevelConfig& cfg = levels[level_index(world)];
 
-    // ========== 波次刷怪 ==========
-    // 状态机：
-    //   A) 本波已刷完，等待敌人全部消灭 → alive_count()==0 后进入 B
-    //   B) 扣 delay 倒计时 → 归零后 start_wave 刷本波，回到 A
+    // 波次状态机：A) 本波刷完等敌人全灭；B) 扣 delay 倒计时，归零后 start_wave。
     if (!gs->all_waves_done) {
         if (gs->wave_spawned) {
             // 等本波敌人全灭，再开始下一波 delay
@@ -222,12 +237,15 @@ void LevelSystem::update(World& world, float dt) {
         }
     }
 
-    // ========== 通关判定 ==========
+    // 通关判定：所有波次完成且场上无敌人。
     if (gs->all_waves_done && g_enemy_manager.alive_count() == 0) {
         complete_level(world);
     }
 }
 
+// 函数功能：通关结算：最后一关直接胜利，is_getbuff 关进入选增益，否则进入下一关。
+// 参数：world — ECS 世界
+// 返回值：无
 void LevelSystem::complete_level(World& world) {
     GameState* gs = world.get_component<GameState>(0);
     if (!gs) return;
@@ -255,6 +273,9 @@ void LevelSystem::complete_level(World& world) {
     }
 }
 
+// 函数功能：随机抽取 3 个不重复的增益候选写入 GameState。
+// 参数：world — ECS 世界
+// 返回值：无
 void LevelSystem::pick_buff_choices(World& world) {
     GameState* gs = world.get_component<GameState>(0);
     if (!gs) return;
@@ -275,6 +296,10 @@ void LevelSystem::pick_buff_choices(World& world) {
     }
 }
 
+// 函数功能：应用增益（就地改玩家组件字段）并进入下一关。
+// 参数：world — ECS 世界
+// 参数：buff — 选中的增益
+// 返回值：无
 void LevelSystem::apply_buff_and_next(World& world, BuffType buff) {
     GameState* gs = world.get_component<GameState>(0);
     if (!gs) return;

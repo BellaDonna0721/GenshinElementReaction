@@ -3,17 +3,8 @@
 #include "../../utils/ElementType.h"
 #include <vector>
 
-// =====================================================================
-//  DamageQueue —— 全局伤害事件队列（单例组件，挂 Entity 0）
-//
-//  设计动机：
-//    伤害来源多样（直射、增幅反应、未来剧变反应/DoT/AoE），
-//    若各系统直接改 Health 会导致扣血逻辑分散、死亡判定重复。
-//    统一写入 DamageQueue，由 DamageSystem 单帧消费 → 扣血集中、来源可追溯。
-//
-//  写入方：CollisionSystem（直射）、ElementReactionSystem（增幅反应）
-//  消费方：DamageSystem（扣血 + 死亡 + 飘字）
-// =====================================================================
+// DamageQueue —— 伤害事件队列（单例，挂 Entity 0）：写入方 CollisionSystem（直射）/
+// ElementReactionSystem（反应），由 DamageSystem 单帧消费，统一扣血、死亡判定与飘字。
 
 // 单例组件：所有待结算的伤害事件
 struct DamageQueue {

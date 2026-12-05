@@ -1,3 +1,5 @@
+// 渲染器：消费 C++ 导出的渲染命令与特效通道，逐帧绘制实体、血条、飘字及调试层。
+// 只维护客户端动画缓存（渐隐/上浮/拖尾），游戏状态与数据以 C++ 为准。
 import {
   RenderCommand, EntityType, ElementType,
   ELEMENT_COLORS, ELEMENT_NAMES, REACTION_NAMES, unpackGauge,
@@ -10,6 +12,7 @@ const PATH_CELL_SIZE = 25;
 const PATH_GRID_W = 40;
 const PATH_GRID_H = 28;
 
+// Canvas 渲染器：持有 2D 上下文与各动画缓存，按层顺序绘制一帧
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private width: number;
@@ -20,7 +23,7 @@ export class Renderer {
   private reactionTexts: Array<{ x: number; y: number; radius: number; type: number; t: number }> = [];
 
   // 伤害飘字缓存（客户端管理渐隐 + 上浮动画）
-  // 每项 { x, y, amount, r, g, b, t }：t 为剩余显示时长
+  // 每项 { x, y, amount, r, g, b, t, is_transformative }：t 为剩余显示时长
   private damageNumbers: Array<{ x: number; y: number; amount: number; r: number; g: number; b: number; t: number; is_transformative: number }> = [];
 
   // 命中特效缓存（客户端管理三层动画生命周期）
@@ -37,7 +40,7 @@ export class Renderer {
   // UI：左侧元素面板高亮的当前选中元素（默认 Pyro，和初始 spawn_player 一致）
   private currentElem: ElementType = ElementType.Pyro;
 
-  // 敌人贴图：按元素类型（ElementType 1~7）索引，圆形裁剪后绘制
+  // 敌人贴图：按元素类型（ElementType 1~6）索引，圆形裁剪后绘制
   private enemySprites: Array<HTMLImageElement | null> = [];
   private enemySpritesLoaded: boolean[] = [];
 
@@ -45,11 +48,16 @@ export class Renderer {
   private playerSprite: HTMLImageElement | null = null;
   private playerSpriteLoaded: boolean = false;
 
-  // 设置当前选中的元素（按键按下时由 main.ts 调用，立即更新白框高亮）
+  // 函数功能：设置当前选中的元素，立即更新左侧面板高亮
+  // 参数：elem — 目标元素
+  // 返回值：无
   setCurrentElement(elem: ElementType): void {
     this.currentElem = elem;
   }
 
+  // 函数功能：初始化 2D 上下文并预加载敌人/玩家贴图
+  // 参数：canvas — 游戏画布
+  // 返回值：无
   constructor(canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
     this.width = canvas.width;
@@ -78,6 +86,17 @@ export class Renderer {
     this.playerSprite.src = 'assets/paimon.png';
   }
 
+  // 函数功能：绘制一帧：背景/网格/墙体→实体分层→血条→特效→飘字→HUD→调试层
+  // 参数：commands — 本帧渲染命令
+  // 参数：healthBars — 敌人血条
+  // 参数：damageNumbers — 本帧伤害飘字
+  // 参数：walls — 墙体矩形
+  // 参数：hitFx — 本帧命中特效
+  // 参数：playerHpRatio — 玩家血量比例 0~1
+  // 参数：dt — 帧间隔（秒）
+  // 参数：bossPath — Boss A* 调试路径（可选）
+  // 参数：costmap — 寻路网格掩码（可选）
+  // 返回值：无
   draw(commands: RenderCommand[], healthBars: HealthBarInfo[], damageNumbers: DamageNumber[], walls: WallRenderInfo[], hitFx: HitFx[], playerHpRatio: number, dt: number,
        bossPath?: Array<{ x: number; y: number }>,
        costmap?: Float32Array | null): void {
@@ -151,7 +170,10 @@ export class Renderer {
     this.drawUI(ctx);
   }
 
-  // ===== 墙体（矩形填充 + 描边）=====
+  // 函数功能：绘制墙体矩形填充与描边
+  // 参数：ctx — 画布上下文
+  // 参数：walls — 墙体数据
+  // 返回值：无
   private drawWalls(ctx: CanvasRenderingContext2D, walls: WallRenderInfo[]): void {
     for (const w of walls) {
       const x = w.x - w.width / 2;
@@ -168,7 +190,10 @@ export class Renderer {
     }
   }
 
-  // ===== 血条 =====
+  // 函数功能：绘制敌人血条（颜色随比例绿→黄→红）
+  // 参数：ctx — 画布上下文
+  // 参数：bars — 血条数据
+  // 返回值：无
   private drawHealthBars(ctx: CanvasRenderingContext2D, bars: HealthBarInfo[]): void {
     const barH = 5;
     for (const bar of bars) {
@@ -209,7 +234,9 @@ export class Renderer {
     }
   }
 
-  // 临时：敌人类型 ID → 中文名称（后续替换素材后移除）
+  // 函数功能：敌人类型 ID → 中文名（临时，替换素材后移除）
+  // 参数：typeId — ElementType 值
+  // 返回值：中文名，未知类型返回空串
   private getEnemyTypeName(typeId: number): string {
     switch (typeId) {
       case 1: return '火史莱姆';   // Pyro
@@ -222,7 +249,10 @@ export class Renderer {
     }
   }
 
-  // ===== 玩家血条（HUD，左下角）=====
+  // 函数功能：绘制左下角玩家血条（HUD）
+  // 参数：ctx — 画布上下文
+  // 参数：ratio — 玩家血量比例 0~1
+  // 返回值：无
   private drawPlayerHpBar(ctx: CanvasRenderingContext2D, ratio: number): void {
     const barW = 180;
     const barH = 14;
@@ -262,7 +292,11 @@ export class Renderer {
     ctx.fillText(text, bx + barW / 2, by + barH / 2);
   }
 
-  // ===== 伤害飘字（客户端管理渐隐 + 上浮） =====
+  // 函数功能：追加并绘制伤害飘字（上浮 + 渐隐，同位置剧变伤害右移）
+  // 参数：ctx — 画布上下文
+  // 参数：newNumbers — 本帧新增飘字
+  // 参数：dt — 帧间隔（秒）
+  // 返回值：无
   private drawDamageNumbers(ctx: CanvasRenderingContext2D, newNumbers: DamageNumber[], dt: number): void {
     const dtFrame = dt;
 
@@ -313,7 +347,10 @@ export class Renderer {
     ctx.globalAlpha = 1.0;
   }
 
-  // ===== 反应飘字（渐隐 + 上浮，独立于敌人位置） =====
+  // 函数功能：绘制反应名飘字（在生成位置右侧上浮渐隐，不跟随敌人移动）
+  // 参数：ctx — 画布上下文
+  // 参数：dt — 帧间隔（秒）
+  // 返回值：无
   private drawReactionTexts(ctx: CanvasRenderingContext2D, dt: number): void {
     // 1) 每帧扣减剩余时长，过滤已过期
     this.reactionTexts = this.reactionTexts
@@ -337,7 +374,11 @@ export class Renderer {
     ctx.globalAlpha = 1.0;
   }
 
-  // ===== 命中特效：闪光 + 扩散光环 + 迸溅粒子（客户端管理生命周期）=====
+  // 函数功能：生成并绘制命中特效三层动画（闪光 + 扩散光环 + 迸溅粒子）
+  // 参数：ctx — 画布上下文
+  // 参数：newFx — 本帧新增命中事件
+  // 参数：dt — 帧间隔（秒）
+  // 返回值：无
   private drawHitFx(ctx: CanvasRenderingContext2D, newFx: HitFx[], dt: number): void {
     const dtFrame = dt;
 
@@ -430,7 +471,10 @@ export class Renderer {
     ctx.restore();
   }
 
-  // ===== 道具（结晶晶片等） =====
+  // 函数功能：绘制可拾取道具（外发光 + 实心圆 + 高光点）
+  // 参数：ctx — 画布上下文
+  // 参数：cmd — 道具渲染命令
+  // 返回值：无
   private drawPickup(ctx: CanvasRenderingContext2D, cmd: RenderCommand): void {
     const { x, y, radius, r, g, b, a } = cmd;
 
@@ -459,7 +503,10 @@ export class Renderer {
     ctx.fill();
   }
 
-  // ===== 玩家（含朝向箭头 + 护盾圆圈） =====
+  // 函数功能：绘制玩家（护盾圈 + 贴图/圆形身体 + 朝向三角）
+  // 参数：ctx — 画布上下文
+  // 参数：cmd — 玩家渲染命令
+  // 返回值：无
   private drawPlayer(ctx: CanvasRenderingContext2D, cmd: RenderCommand): void {
     const { x, y, radius, r, g, b, a, facing_dx, facing_dy, bullet_strength } = cmd;
 
@@ -528,7 +575,11 @@ export class Renderer {
     }
   }
 
-  // ===== 敌人（元素光环 × 2 + 元素量条 + 反应标签） =====
+  // 函数功能：绘制敌人（身体 + 内外元素光环 + 元素量条 + 反应飘字入队）
+  // 参数：ctx — 画布上下文
+  // 参数：cmd — 敌人渲染命令
+  // 参数：dt — 帧间隔（秒，当前未使用）
+  // 返回值：无
   private drawEnemy(ctx: CanvasRenderingContext2D, cmd: RenderCommand, dt: number): void {
     const { x, y, radius, r, g, b, a,
             element1_type, element2_type,
@@ -586,7 +637,7 @@ export class Renderer {
       ctx.restore();
     }
 
-    // ---------- 元素光环：内圈（slot[0]） + 外圈（slot[1]，共存态）----------
+    // 元素光环：内圈（slot[0]）+ 外圈（slot[1]，共存态）
     const g1 = unpackGauge(element1_gauge);
     const g2 = unpackGauge(element2_gauge);
     if (element1_type !== 0 && g1 > 0) {
@@ -614,7 +665,7 @@ export class Renderer {
       ctx.globalAlpha = 1.0;
     }
 
-    // ---------- 元素量条（显示 1~2 段，两段时并排）----------
+    // 元素量条（显示 1~2 段，两段时并排）
     const barW = radius * 2.2;
     const barH = 5;
     const barX = x - barW / 2;
@@ -667,8 +718,11 @@ export class Renderer {
     }
   }
 
-  // ===== 子弹飞行拖尾（流体状渐变光带） =====
-  // 跨帧点池：每帧在子弹头部生成新点，旧点随寿命递减淡出，形成连续流体拖尾
+  // 函数功能：更新并绘制子弹拖尾点池（头顶生成、随寿命淡出，形成流体光带）
+  // 参数：ctx — 画布上下文
+  // 参数：bullets — 本帧子弹命令
+  // 参数：dt — 帧间隔（秒）
+  // 返回值：无
   private drawBulletTrails(ctx: CanvasRenderingContext2D, bullets: RenderCommand[], dt: number): void {
     const dtFrame = dt;
 
@@ -714,11 +768,14 @@ export class Renderer {
     ctx.restore();
   }
 
-  // ===== 子弹 =====
+  // 函数功能：绘制子弹本体，Strong/Extra 追加火焰环与高光
+  // 参数：ctx — 画布上下文
+  // 参数：cmd — 子弹渲染命令
+  // 返回值：无
   private drawBullet(ctx: CanvasRenderingContext2D, cmd: RenderCommand): void {
     const { x, y, radius, r, g, b, a, bullet_strength } = cmd;
 
-    // ---- Strong(2) / ExtraStrong(3) 专用：外层夸张火焰环 ----
+    // Strong(2) / ExtraStrong(3) 专用：外层夸张火焰环
     // 比普通子弹多：1) 更粗的径向渐变光晕  2) 8瓣火焰舌  3) 元素色外描边
     if (bullet_strength >= 2) {
       // 使用加色混合（lighter）让多层火焰叠加后更亮、更有发光感
@@ -767,7 +824,7 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // ---- 所有子弹共通：基础光晕 + 核心圆 ----
+    // 所有子弹共通：基础光晕 + 核心圆
     const grad = ctx.createRadialGradient(x, y, 0, x, y, radius + 6);
     grad.addColorStop(0,   `rgba(${r},${g},${b},220)`);
     grad.addColorStop(0.6, `rgba(${r},${g},${b},140)`);
@@ -791,8 +848,11 @@ export class Renderer {
     }
   }
 
+  // 函数功能：绘制左侧“数字键 ↔ 元素”映射面板并高亮当前元素
+  // 参数：ctx — 画布上下文
+  // 返回值：无
   private drawUI(ctx: CanvasRenderingContext2D): void {
-    // ===== 左侧：数字键 ↔ 元素映射面板 =====
+    // 左侧：数字键 ↔ 元素映射面板
     const panelX = 18;                // 面板左上 X
     const panelY = 18;                // 面板左上 Y
     const rowH = 28;                  // 每行高度
@@ -843,9 +903,10 @@ export class Renderer {
     }
   }
 
-  // ===== 膨胀格可视化 =====
-  // 后端导出的 grid 掩码：v<0 = 不可通行（墙 + 按 PATH_AGENT_CLEARANCE 膨胀带 + 边界一圈），0 = 可通行。
-  // 把不可通行格标红；墙体本身随后由 drawWalls 覆盖，因此红色只显现在膨胀带与边界上。
+  // 函数功能：把不可通行网格标红（<0=墙/膨胀带/边界，0=可通行；墙体随后自身覆盖）
+  // 参数：ctx — 画布上下文
+  // 参数：costmap — 长度为 PATH_GRID_W×PATH_GRID_H 的网格掩码
+  // 返回值：无
   private drawCostmap(ctx: CanvasRenderingContext2D, costmap: Float32Array): void {
     const cellSize = PATH_CELL_SIZE;
     const W = PATH_GRID_W;
@@ -860,8 +921,10 @@ export class Renderer {
     }
   }
 
-  // ===== Boss A* 路径调试可视化 =====
-  // 黄色虚线连接 waypoint + waypoint 圆点 + 终点高亮
+  // 函数功能：绘制 Boss A* 调试路径（黄色虚线 + waypoint 圆点 + 终点高亮）
+  // 参数：ctx — 画布上下文
+  // 参数：path — 世界坐标 waypoint 数组
+  // 返回值：无
   private drawBossPath(ctx: CanvasRenderingContext2D, path: Array<{ x: number; y: number }>): void {
     ctx.save();
 

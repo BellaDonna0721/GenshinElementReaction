@@ -4,19 +4,11 @@
 #include <vector>
 #include <utility>
 
-// =====================================================================
-//  组件存储层（稀疏集 sparse-set 实现）
-//
-//  职责：
-//    · IComponentPool —— 类型擦除的组件池接口，让 World 能用统一容器
-//      管理任意类型的 ComponentPool<T>。
-//    · ComponentPool<T> —— 对单个组件类型 T 的实体→组件映射存储。
-//      采用稀疏集（sparse + dense 双数组），查询 O(1)、删除 O(1)、
-//      且 dense 数组连续 → 遍历时缓存友好。
-//
-//  独立于 World：本头只依赖 Entity.h，可被其他需要组件存储的地方复用。
-// =====================================================================
+// 组件存储层（sparse-set）：IComponentPool 提供类型擦除接口，ComponentPool<T> 用
+// sparse/dense 双数组存单类组件，增删查 O(1)，dense 连续利于遍历。
+// 约定：实体 ID 必须 < MAX_ENTITIES，越界操作被静默忽略（视为无该组件）。
 
+// 类型擦除的组件池接口，供 World 用统一容器管理任意 ComponentPool<T>
 class IComponentPool {
 public:
     virtual ~IComponentPool() = default;
@@ -26,17 +18,22 @@ public:
 
 template<typename T>
 class ComponentPool : public IComponentPool {
-    static constexpr int MAX_ENTITIES = 2048;
+    static constexpr int MAX_ENTITIES = 2048;  // 稀疏数组容量上限
 
-    std::vector<int>    m_sparse;
-    std::vector<Entity> m_dense;
-    std::vector<T>      m_components;
+    std::vector<int>    m_sparse;      // 实体 ID → dense 下标（-1 = 无组件）
+    std::vector<Entity> m_dense;       // 持有组件的实体 ID
+    std::vector<T>      m_components;  // 与 m_dense 一一对应的组件数据
 
 public:
+    // 初始化稀疏数组为 -1（全部实体无组件）
     ComponentPool() {
         m_sparse.assign(MAX_ENTITIES, -1);
     }
 
+    // 函数功能：写入/覆盖实体 e 的组件（e 越界时忽略）
+    // 参数：e — 目标实体 ID
+    // 参数：comp — 组件值
+    // 返回值：无
     void add(Entity e, const T& comp) {
         if (e >= MAX_ENTITIES) return;
         int idx = m_sparse[e];
@@ -49,6 +46,9 @@ public:
         m_components.push_back(comp);
     }
 
+    // 函数功能：移除实体 e 的组件（用 dense 末尾元素换位填补，O(1)）
+    // 参数：e — 目标实体 ID（越界或无该组件时直接返回）
+    // 返回值：无
     void remove(Entity e) override {
         if (e >= MAX_ENTITIES) return;
         int idx = m_sparse[e];
@@ -65,10 +65,14 @@ public:
         m_sparse[e] = -1;
     }
 
+    // 实体是否持有该组件
     bool has(Entity e) const override {
         return e < MAX_ENTITIES && m_sparse[e] >= 0;
     }
 
+    // 函数功能：取实体 e 的组件指针
+    // 参数：e — 目标实体 ID
+    // 返回值：组件指针；无该组件或越界返回 nullptr
     T* get(Entity e) {
         if (e >= MAX_ENTITIES) return nullptr;
         int idx = m_sparse[e];

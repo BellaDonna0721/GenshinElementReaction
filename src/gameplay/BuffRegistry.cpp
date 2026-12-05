@@ -1,6 +1,6 @@
 #include "BuffRegistry.h"
 
-// 增益表：顺序与 BuffType 枚举严格对应
+// 增益表：下标与 BuffType 枚举值严格对应，顺序不可调换
 const BuffInfo BuffRegistry::s_table[static_cast<int>(BuffType::Count)] = {
     { BuffType::AttackUp,        "攻击强化", "攻击力 +20%",             0.20f },
     { BuffType::AttackSpeedUp,   "疾速射击", "攻击速度 +15%",            0.15f },
@@ -12,6 +12,9 @@ const BuffInfo BuffRegistry::s_table[static_cast<int>(BuffType::Count)] = {
     { BuffType::MasteryUp,       "元素精通", "元素精通 +5",              5.0f  },
 };
 
+// 函数功能：按类型查增益元数据
+// 参数：type — 增益类型
+// 返回值：对应增益信息的静态引用
 const BuffInfo& BuffRegistry::get(BuffType type) {
     return s_table[static_cast<int>(type)];
 }

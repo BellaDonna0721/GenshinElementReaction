@@ -1,3 +1,6 @@
+// Web 侧共享类型：定义 C++ → wasm 线性内存 → Canvas 的协议结构与枚举映射。
+// 所有结构体字节布局须与 C++ 侧（OutputSystem.h 等）逐字节对齐，任一侧改动必须同步。
+// 元素类型，取值与 C++ ElementType 一致（0=None）
 export enum ElementType {
   None = 0,
   Pyro,
@@ -8,6 +11,7 @@ export enum ElementType {
   Geo,
 }
 
+// 实体类型，取值与 C++ Identity 一致（3=AoEZone、4=Wall 未声明；Wall 走独立矩形通道）
 export enum EntityType {
   Player = 0,
   Enemy = 1,
@@ -15,23 +19,22 @@ export enum EntityType {
   Pickup = 5,  // 可拾取道具（结晶晶片等）
 }
 
-// 与 C++ 侧 RenderCommand 严格对齐（36 字节）
-// byte layout:
-//   [0,8)    x, y                 (f32, f32)
+// 与 C++ 侧 RenderCommand 严格对齐（36 字节 stride）
+//   [0,8)    x, y                 (f32 × 2)
 //   [8,12)   radius               (f32)
-//   [12,16)  r, g, b, a           (u8x4)
-//   [16]     entity_type          (u8)
-//   [17]     element1_type (内圈) (u8, ElementType enum, 0=None)
-//   [18]     reaction_mask_lo     (u8, 位掩码低 8 位；bit i=1 表示 ReactionType#i 本帧发生)
-//   [19]     element2_type (外圈) (u8, ElementType enum, 0=None)
-//   [20]     element1_gauge       (u8, 0-255 → 进度 0-100%)
-//   [21]     element2_gauge       (u8, 0-255 → 进度 0-100%)
-//   [22]     bullet_strength      (u8, ElementStrength: 0Weak 1Medium 2Strong 3Extra; 玩家敌人填0)
-//   [23]     reaction_mask_hi     (u8, 位掩码高 8 位；与 [18] 拼成 uint16)
-//   [24,28)  facing_dx            (f32)  玩家朝向X / 子弹速度方向X
-//   [28,32)  facing_dy            (f32)  玩家朝向Y / 子弹速度方向Y
-//   [32]     enemy_type           (u8)  敌人本体元素类型（ElementType enum，非敌人填 0）
-//   [33,36)  _pad                 (u8x3) 显式补齐到 36 字节
+//   [12,16)  r, g, b, a           (u8 × 4)
+//   [16]     entity_type          (u8, Identity 枚举)
+//   [17]     element1_type        (u8, 内圈附着元素, ElementType, 0=None)
+//   [18]     reaction_mask_lo     (u8, 反应位掩码低 8 位；bit i = ReactionType#i 本帧发生)
+//   [19]     element2_type        (u8, 外圈共存元素, ElementType, 0=None)
+//   [20]     element1_gauge       (u8, 当前量/初始量比例, 0-255)
+//   [21]     element2_gauge       (u8, 当前量/初始量比例, 0-255)
+//   [22]     bullet_strength      (u8, 子弹强度档；玩家复用为护盾层数，敌人复用为冻结标志)
+//   [23]     reaction_mask_hi     (u8, 反应位掩码高 8 位；与 [18] 拼成 uint16)
+//   [24,28)  facing_dx            (f32, 玩家朝向X / 子弹速度方向X)
+//   [28,32)  facing_dy            (f32, 玩家朝向Y / 子弹速度方向Y)
+//   [32]     enemy_type           (u8, 敌人本体元素类型, 非敌人填 0)
+//   [33,36)  _pad                 (u8 × 3, 显式补齐)
 export interface RenderCommand {
   x: number;
   y: number;
@@ -41,12 +44,12 @@ export interface RenderCommand {
   b: number;
   a: number;
   entity_type: number;
-  element1_type: number;   // 内圈元素（原来的单环）
+  element1_type: number;   // 内圈附着元素
   reaction_mask_lo: number; // 本帧反应位掩码：低 8 位
-  element2_type: number;   // 外圈元素（共存第二元素）
-  element1_gauge: number;  // 内圈归一化 0-255
-  element2_gauge: number;  // 外圈归一化 0-255
-  bullet_strength: number; // 子弹强度档：0Weak/1Medium/2Strong/3ExtraStrong
+  element2_type: number;   // 外圈共存元素
+  element1_gauge: number;  // 内圈量条比例（0-255 = 当前量/初始量）
+  element2_gauge: number;  // 外圈量条比例（0-255 = 当前量/初始量）
+  bullet_strength: number; // 子弹强度档 0Weak/1Medium/2Strong/3Extra；玩家复用为护盾层数，敌人复用为冻结标志
   reaction_mask_hi: number; // 本帧反应位掩码：高 8 位
   facing_dx: number;
   facing_dy: number;
@@ -65,6 +68,7 @@ export interface InputState {
   elemKey: number;           // 数字键 1-6 切玩家元素（0=没按，1=火…6=岩）
 }
 
+// ElementType → 画布颜色
 export const ELEMENT_COLORS: Record<number, string> = {
   [ElementType.None]:    '#888888',
   [ElementType.Pyro]:    '#EF7938',
@@ -75,6 +79,7 @@ export const ELEMENT_COLORS: Record<number, string> = {
   [ElementType.Geo]:     '#FAB632',
 };
 
+// ElementType → 中文名
 export const ELEMENT_NAMES: Record<number, string> = {
   [ElementType.None]:    '',
   [ElementType.Pyro]:    '火',
@@ -85,6 +90,7 @@ export const ELEMENT_NAMES: Record<number, string> = {
   [ElementType.Geo]:     '岩',
 };
 
+// ReactionType 整数值 → 中文名（与 C++ 枚举一一对应，1~13）
 export const REACTION_NAMES: Record<number, string> = {
   0: '',
   1: '蒸发',
@@ -102,14 +108,14 @@ export const REACTION_NAMES: Record<number, string> = {
   13: '结晶',
 };
 
-// C++ 侧 gauge 打包约定：0-255 u8 线性映射 0-4.0f actual_gauge
-// TS 侧反解：只要比例即可，不一定要绝对值
+// 函数功能：把 u8 量条解码为 0~1 比例（0-255 对应 当前量/初始量 的 0%~100%）
+// 参数：u8 — C++ 打包的量条字节
+// 返回值：0~1 之间的比例
 export function unpackGauge(u8: number): number {
   return Math.max(0, Math.min(1, u8 / 255));
 }
 
-// 血条数据（独立于 RenderCommand 的 36 字节协议，走单独通道）
-// 与 C++ 侧 HealthBarInfo 对齐：
+// 血条数据：独立于 RenderCommand 的单独通道，与 C++ HealthBarInfo 对齐（16 字节 stride）
 //   [0,4)  x       (f32)  血条中心 X
 //   [4,8)  y       (f32)  血条中心 Y
 //   [8,12) width   (f32)  血条总宽度
@@ -123,8 +129,7 @@ export interface HealthBarInfo {
   enemy_type: number;
 }
 
-// 伤害飘字数据（独立通道）
-// 与 C++ 侧 DamageNumber 对齐：
+// 伤害飘字数据：独立通道，与 C++ DamageNumber 对齐（16 字节 stride）
 //   [0,4)  x       (f32)
 //   [4,8)  y       (f32)
 //   [8,12) amount  (i32)  整数伤害
@@ -142,8 +147,7 @@ export interface DamageNumber {
   is_transformative: number;
 }
 
-// 墙体渲染数据（独立于 RenderCommand 的矩形通道）
-// 与 C++ 侧 WallRenderInfo 对齐（20 字节 stride）：
+// 墙体渲染数据：矩形通道，与 C++ WallRenderInfo 对齐（20 字节 stride）
 //   [0,4)   x       (f32)  矩形中心 X
 //   [4,8)   y       (f32)  矩形中心 Y
 //   [8,12)  width   (f32)  矩形宽
@@ -163,8 +167,7 @@ export interface WallRenderInfo {
   a: number;
 }
 
-// 命中特效数据（独立通道）
-// 与 C++ 侧 HitFx 对齐（16 字节 stride）：
+// 命中特效数据：独立通道，与 C++ HitFx 对齐（16 字节 stride）
 //   [0,4)   x          (f32)  命中点 X
 //   [4,8)   y          (f32)  命中点 Y
 //   [8]     r          (u8)

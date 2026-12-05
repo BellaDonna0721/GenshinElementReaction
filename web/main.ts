@@ -1,9 +1,12 @@
+// 游戏入口：绑定输入与 UI 事件，逐帧把 wasm 导出的渲染/血条/伤害/墙体/命中特效通道读成 TS 结构交给 Renderer。
+// 游戏逻辑与增益数据以 C++ 为唯一来源，本文件只做输入转发与数据搬运。
 import {
   InputState, ElementType, HealthBarInfo, DamageNumber, WallRenderInfo, HitFx,
   RenderCommand, REACTION_NAMES,
 } from './types.js';
 import { Renderer } from './render.js';
 
+// wasm 模块的 TS 形状，导出函数名见 src/gameplay/wasm_api.cpp
 interface GameModule {
   _wasm_init: () => void;
   _wasm_update: (dt: number) => void;
@@ -51,8 +54,8 @@ interface GameModule {
   HEAP32: Int32Array;
 }
 
-// 增益信息表：wasm 初始化后由 C++ BuffRegistry 运行时拉取填充
-// C++ 是唯一数据源，避免 TS 维护副本与枚举/注册表漂移导致出现 ???
+// 增益名称/描述表：wasm 初始化后从 C++ BuffRegistry 拉取填充。
+// C++ 是唯一数据源，TS 不维护副本，避免与枚举/注册表漂移。
 let BUFF_INFO: Array<{ name: string; desc: string }> = [];
 
 // 函数功能：从 wasm 拉取全部增益的名称与描述（UTF-8），填充 BUFF_INFO（wasm 初始化后调用一次）
@@ -87,7 +90,7 @@ type Scene = 'menu' | 'help' | 'training' | 'playing';
 let currentScene: Scene = 'menu';
 let wasmInited: boolean = false;  // wasm 是否已初始化
 
-// ===== 训练模式：元素反应记录 =====
+// 训练模式：元素反应记录
 // 从进入训练模式开始累计的游戏时间（秒），用于给每条反应打时间戳（精确到 0.01s）
 let trainingElapsed: number = 0;
 // 反应记录：{ 发生时间(秒), 反应类型ID }，按发生顺序追加
@@ -112,6 +115,9 @@ const input: InputState = {
   elemKey: 0,
 };
 
+// 函数功能：键盘按下：移动键置位、数字键切换玩家元素、Esc 暂停/恢复
+// 参数：e — 键盘事件
+// 返回值：无
 function onKeyDown(e: KeyboardEvent): void {
   switch (e.key.toLowerCase()) {
     case 'escape':
@@ -131,6 +137,9 @@ function onKeyDown(e: KeyboardEvent): void {
   }
 }
 
+// 函数功能：键盘抬起：清除对应移动键
+// 参数：e — 键盘事件
+// 返回值：无
 function onKeyUp(e: KeyboardEvent): void {
   switch (e.key.toLowerCase()) {
     case 'w': case 'arrowup':    input.moveUp = false; break;
@@ -140,6 +149,9 @@ function onKeyUp(e: KeyboardEvent): void {
   }
 }
 
+// 函数功能：把鼠标位置换算到画布坐标并写入输入状态
+// 参数：e — 鼠标事件
+// 返回值：无
 function onMouseMove(e: MouseEvent): void {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
@@ -148,15 +160,24 @@ function onMouseMove(e: MouseEvent): void {
   input.mouseY = (e.clientY - rect.top) * scaleY;
 }
 
+// 函数功能：鼠标按下：左键发射 Weak 子弹，右键发射 Strong 子弹
+// 参数：e — 鼠标事件
+// 返回值：无
 function onMouseDown(e: MouseEvent): void {
   if (e.button === 0) input.mouseClick = true;
   if (e.button === 2) input.mouseRightClick = true;
 }
+// 函数功能：鼠标抬起：清除对应按键状态
+// 参数：e — 鼠标事件
+// 返回值：无
 function onMouseUp(e: MouseEvent): void {
   if (e.button === 0) input.mouseClick = false;
   if (e.button === 2) input.mouseRightClick = false;
 }
 
+// 函数功能：把本帧输入转发给 wasm，并清零脉冲式的 element_key
+// 参数：无
+// 返回值：无
 function syncInput(): void {
   wasmModule._wasm_set_input(
     input.moveUp ? 1 : 0,
@@ -173,24 +194,11 @@ function syncInput(): void {
   input.elemKey = 0;
 }
 
-// 读取 RenderCommand（严格 36 字节 stride）
-// C++ ↔ TS 统一协议（必须与 OutputSystem.h 的 struct RenderCommand 逐字节对齐）:
-//  [0,8)    x, y                        (f32 × 2)
-//  [8,12)   radius                      (f32)
-//  [12,16)  r, g, b, a                  (u8 × 4)
-//  [16]     entity_type                 (u8)
-//  [17]     element1_type (内圈附着元素) (u8, ElementType enum, 0=None)
-//  [18]     reaction_mask_lo            (u8, 位掩码低 8 位，bit i → ReactionType#i)
-//  [19]     element2_type (外圈共存元素) (u8, ElementType enum, 0=None)
-//  [20]     element1_gauge              (u8, 0-255 线性 → 进度 0-100%)
-//  [21]     element2_gauge              (u8, 0-255 线性 → 进度 0-100%)
-//  [22]     bullet_strength             (u8, ElementStrength: 0Weak 1Medium 2Strong 3Extra; 敌人玩家填0)
-//  [23]     reaction_mask_hi            (u8, 位掩码高 8 位，与 [18] 合并)
-//  [24,28)  facing_dx                   (f32)  玩家朝向X / 子弹速度方向X
-//  [28,32)  facing_dy                   (f32)  玩家朝向Y / 子弹速度方向Y
-//  [32]     enemy_type                  (u8)  敌人本体元素类型（ElementType enum，非敌人填 0）
-//  [33,36)  _pad                        (u8 × 3) 显式补齐到 36 字节
+// RenderCommand 字节步长；布局见 types.ts，须与 C++ OutputSystem.h 逐字节对齐
 const STRIDE = 36;
+// 函数功能：按 36 字节 stride 读取本帧全部渲染命令
+// 参数：无
+// 返回值：渲染命令数组，无数据时为空数组
 function readRenderCommands(): import('./types.js').RenderCommand[] {
   const count = wasmModule._wasm_get_render_count();
   if (count <= 0) return [];
@@ -226,12 +234,11 @@ function readRenderCommands(): import('./types.js').RenderCommand[] {
   return result;
 }
 
-// 读取血条数据（HealthBarInfo，16 字节 stride）
-//   [0,4)  x       (f32)
-//   [4,8)  y       (f32)
-//   [8,12) width   (f32)
-//   [12]   ratio   (u8, 0-255 → 0-100%)
+// 血条通道 16 字节 stride（布局见 types.ts HealthBarInfo）
 const HEALTH_STRIDE = 16;
+// 函数功能：读取本帧全部血条数据
+// 参数：无
+// 返回值：血条数组，无数据时为空数组
 function readHealthBars(): HealthBarInfo[] {
   const count = wasmModule._wasm_get_health_count();
   if (count <= 0) return [];
@@ -254,14 +261,11 @@ function readHealthBars(): HealthBarInfo[] {
   return result;
 }
 
-// 读取伤害飘字数据（DamageNumber，16 字节 stride）
-//   [0,4)  x       (f32)
-//   [4,8)  y       (f32)
-//   [8,12) amount  (i32)
-//   [12]   r       (u8)
-//   [13]   g       (u8)
-//   [14]   b       (u8)
+// 伤害飘字通道 16 字节 stride（布局见 types.ts DamageNumber）
 const DAMAGE_STRIDE = 16;
+// 函数功能：读取本帧全部伤害飘字
+// 参数：无
+// 返回值：飘字数组，无数据时为空数组
 function readDamageNumbers(): DamageNumber[] {
   const count = wasmModule._wasm_get_damage_number_count();
   if (count <= 0) return [];
@@ -287,16 +291,11 @@ function readDamageNumbers(): DamageNumber[] {
   return result;
 }
 
-// 读取墙体数据（WallRenderInfo，20 字节 stride）
-//   [0,4)   x       (f32)
-//   [4,8)   y       (f32)
-//   [8,12)  width   (f32)
-//   [12,16) height  (f32)
-//   [16]    r       (u8)
-//   [17]    g       (u8)
-//   [18]    b       (u8)
-//   [19]    a       (u8)
+// 墙体通道 20 字节 stride（布局见 types.ts WallRenderInfo）
 const WALL_STRIDE = 20;
+// 函数功能：读取本帧全部墙体矩形
+// 参数：无
+// 返回值：墙体数组，无数据时为空数组
 function readWalls(): WallRenderInfo[] {
   const count = wasmModule._wasm_get_wall_count();
   if (count <= 0) return [];
@@ -322,15 +321,11 @@ function readWalls(): WallRenderInfo[] {
   return result;
 }
 
-// 读取命中特效数据（HitFx，16 字节 stride）
-//   [0,4)   x          (f32)
-//   [4,8)   y          (f32)
-//   [8]     r          (u8)
-//   [9]     g          (u8)
-//   [10]    b          (u8)
-//   [11]    hit_type   (u8)   0=敌人  1=墙体
-//   [12,16) scale      (f32)
+// 命中特效通道 16 字节 stride（布局见 types.ts HitFx）
 const HIT_FX_STRIDE = 16;
+// 函数功能：读取本帧全部命中特效事件
+// 参数：无
+// 返回值：特效数组，无数据时为空数组
 function readHitFx(): HitFx[] {
   const count = wasmModule._wasm_get_hit_fx_count();
   if (count <= 0) return [];
@@ -355,7 +350,9 @@ function readHitFx(): HitFx[] {
   return result;
 }
 
-// 读取 Boss A* 路径调试数据（世界坐标点序列）
+// 函数功能：读取 Boss A* 路径调试数据（世界坐标点序列）
+// 参数：无
+// 返回值：{x,y} 点数组，无路径时为空数组
 function readBossPath(): Array<{ x: number; y: number }> {
   const ptr = wasmModule._wasm_get_boss_path_data();  // 先填充缓存
   const count = wasmModule._wasm_get_boss_path_count();
@@ -370,9 +367,12 @@ function readBossPath(): Array<{ x: number; y: number }> {
   return result;
 }
 
-// 读取 Path grid 掩码（每格一个 float，-1=不可通行（墙+膨胀带+边界），0=可通行），供膨胀格标红用
+// 寻路网格尺寸，须与 C++ GameConfig 一致
 const PATH_GRID_W = 40;
 const PATH_GRID_H = 28;
+// 函数功能：读取寻路网格掩码（每格一个 float，<0 不可通行、0 可通行），供膨胀格标红
+// 参数：无
+// 返回值：长度为 W×H 的网格数组，无数据时为 null
 function readCostmap(): Float32Array | null {
   const ptr = wasmModule._wasm_get_costmap_data();
   const total = PATH_GRID_W * PATH_GRID_H;
@@ -381,10 +381,10 @@ function readCostmap(): Float32Array | null {
   return f32;
 }
 
-// ===== 训练模式：元素反应记录 =====
+// 训练模式：元素反应记录
 
 // 函数功能：扫描本帧渲染命令，把所有新触发的元素反应按当前累计时间记入日志
-// 参数：commands —— 本帧所有渲染命令（敌人命令的 reaction_mask 携带本帧反应脉冲）
+// 参数：commands — 本帧所有渲染命令（敌人命令的 reaction_mask 携带本帧反应脉冲）
 // 返回值：无
 function collectReactions(commands: RenderCommand[]): void {
   for (const c of commands) {
@@ -466,6 +466,9 @@ function hideReactionLog(): void {
   reactionLogEl?.classList.remove('active');
 }
 
+// 函数功能：主循环：转发输入→推进 wasm→读取各通道并绘制，按场景处理反应记录与结算
+// 参数：timestamp — requestAnimationFrame 时间戳（毫秒）
+// 返回值：无
 function gameLoop(timestamp: number): void {
   if (!running) return;
   if (currentScene !== 'training' && currentScene !== 'playing') return;
@@ -517,7 +520,9 @@ function gameLoop(timestamp: number): void {
   requestAnimationFrame(gameLoop);
 }
 
-// ===== 场景切换 =====
+// 函数功能：切换场景并激活对应画面容器
+// 参数：scene — 目标场景
+// 返回值：无
 function showScreen(scene: Scene): void {
   currentScene = scene;
   document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
@@ -528,7 +533,9 @@ function showScreen(scene: Scene): void {
   }
 }
 
-// 进入训练模式：懒初始化 wasm，启动游戏循环
+// 函数功能：进入训练模式：懒初始化 wasm、重置反应记录并启动循环
+// 参数：无
+// 返回值：无
 async function enterTraining(): Promise<void> {
   paused = false;
   showScreen('training');
@@ -556,7 +563,9 @@ async function enterTraining(): Promise<void> {
   requestAnimationFrame(gameLoop);
 }
 
-// 从 levels.json 加载关卡数据并传入 wasm
+// 函数功能：fetch levels.json 并写入 wasm 堆，交给 C++ 加载关卡
+// 参数：无
+// 返回值：无
 async function loadLevels(): Promise<void> {
   try {
     const resp = await fetch('levels/levels.json');
@@ -573,7 +582,9 @@ async function loadLevels(): Promise<void> {
   }
 }
 
-// 开始游戏：关卡模式
+// 函数功能：进入关卡模式：懒初始化 wasm、加载关卡并从第 1 关开始
+// 参数：无
+// 返回值：无
 async function enterGame(): Promise<void> {
   paused = false;
   showScreen('playing');
@@ -600,7 +611,9 @@ async function enterGame(): Promise<void> {
   requestAnimationFrame(gameLoop);
 }
 
-// 退出到主菜单
+// 函数功能：停止循环并回到主菜单
+// 参数：无
+// 返回值：无
 function exitToMenu(): void {
   running = false;
   paused = false;
@@ -646,7 +659,9 @@ function resumeGame(): void {
   requestAnimationFrame(gameLoop);
 }
 
-// ===== 增益选择弹层 =====
+// 函数功能：展示通关后的 3 选 1 增益弹层，点击卡片后应用并继续循环
+// 参数：无
+// 返回值：无
 function showBuffSelect(): void {
   // 从 wasm 读取 3 个候选增益
   const ptr = wasmModule._malloc(12);  // 3 个 int
@@ -682,9 +697,8 @@ function showBuffSelect(): void {
   panel.classList.add('active');
 }
 
-// ===== 游戏结算弹层 =====
-// 函数功能：显示失败或胜利结算面板，并填取得分、关卡与已获增益
-// 参数：victory - true 为全部关卡完成的胜利结算，false 为玩家死亡的失败结算
+// 函数功能：显示失败或胜利结算面板，并填入得分、关卡与已获增益
+// 参数：victory — true 显示胜利结算，false 显示失败结算
 // 返回值：无
 function showResult(victory: boolean): void {
   const score = wasmModule._wasm_get_score();
@@ -715,11 +729,17 @@ function showResult(victory: boolean): void {
   panel.classList.add('active');
 }
 
+// 函数功能：关闭遮罩并隐藏所有弹层
+// 参数：无
+// 返回值：无
 function hideOverlay(): void {
   document.getElementById('overlay')?.classList.remove('active');
   document.querySelectorAll('.overlay-panel').forEach(p => p.classList.remove('active'));
 }
 
+// 函数功能：初始化画布、渲染器、输入监听与 UI 事件，默认停在主菜单
+// 参数：无
+// 返回值：无
 async function init(): Promise<void> {
   canvas = document.getElementById('gameCanvas') as HTMLCanvasElement;
   if (!canvas) throw new Error('Canvas not found');
@@ -739,7 +759,7 @@ async function init(): Promise<void> {
   window.addEventListener('mouseup',   onMouseUp);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // ===== 主菜单按钮 =====
+  // 主菜单按钮
   document.getElementById('btnStart')?.addEventListener('click', () => {
     enterGame().catch(err => console.error('开始游戏失败:', err));
   });
@@ -753,12 +773,12 @@ async function init(): Promise<void> {
     window.location.href = 'editor.html';
   });
 
-  // ===== 帮助界面返回 =====
+  // 帮助界面返回主菜单
   document.getElementById('btnHelpBack')?.addEventListener('click', () => {
     showScreen('menu');
   });
 
-  // ===== 暂停功能：Esc 键或右上角暂停按钮触发 =====
+  // 暂停：Esc 或右上角按钮触发
   document.getElementById('btnPause')?.addEventListener('click', () => {
     pauseGame();
   });
@@ -774,7 +794,7 @@ async function init(): Promise<void> {
     exitToMenu();
   });
 
-  // ===== 结算界面返回主菜单 =====
+  // 结算界面返回主菜单
   document.getElementById('btnGameOverMenu')?.addEventListener('click', () => {
     hideOverlay();
     exitToMenu();

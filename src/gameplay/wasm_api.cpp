@@ -35,6 +35,9 @@ static LevelSystem* g_level_system = nullptr;
 
 extern "C" {
 
+// 函数功能：初始化世界、系统流水线、全局单例组件与训练模式默认场景（已初始化则直接返回）
+// 参数：无
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_init() {
     if (g_world) return;
@@ -102,19 +105,31 @@ void wasm_init() {
     }
 }
 
-// 开始游戏：从第 1 关开始（关卡模式）
+// 函数功能：开始/重开关卡模式（从第 1 关开始）
+// 参数：无
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_start_game() {
     if (!g_world) wasm_init();
     if (g_level_system) g_level_system->reset(*g_world);
 }
 
+// 函数功能：推进一帧游戏逻辑（未初始化则忽略）
+// 参数：dt — 帧间隔（秒）
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_update(float dt) {
     if (!g_world) return;
     g_world->update(dt);
 }
 
+// 函数功能：写入本帧输入状态
+// 参数：move_up/move_down/move_left/move_right — 方向键是否按下（非 0 为真）
+// 参数：mouse_x/mouse_y — 鼠标世界坐标
+// 参数：mouse_click — 左键是否按下
+// 参数：mouse_right_click — 右键是否按下
+// 参数：element_key — 当前选择的元素键值
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_set_input(int move_up, int move_down,
                     int move_left, int move_right,
@@ -134,15 +149,19 @@ void wasm_set_input(int move_up, int move_down,
     g_input.element_key      = element_key;
 }
 
-// ========== 全局配置导出 ==========
-
+// 函数功能：返回世界尺寸 [宽, 高] 的静态数组
+// 参数：无
+// 返回值：指向 2 个 float（宽、高）的指针
 EMSCRIPTEN_KEEPALIVE
 float* wasm_get_world_size() {
     static float size[2] = { GameConfig::WORLD_W, GameConfig::WORLD_H };
     return size;
 }
 
-// 从 JSON 字符串加载关卡列表（TS 侧 fetch levels.json 后传入）
+// 函数功能：从 JSON 文本加载关卡列表（TS 侧 fetch levels.json 后传入；解析失败保留原数据）
+// 参数：json_ptr — JSON 字符串指针
+// 参数：len — 字节数
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_load_levels(const char* json_ptr, int len) {
     if (!json_ptr || len <= 0) return;
@@ -153,8 +172,10 @@ void wasm_load_levels(const char* json_ptr, int len) {
     }
 }
 
-// ========== 渲染数据导出 ==========
-
+// 渲染数据导出（成对 data/count 接口）：
+// 函数功能：读取 OutputSystem 打包的渲染/血条/伤害数字/墙体/命中特效数据
+// 参数：无
+// 返回值：data 族返回内部数组首地址（不拷贝，无数据为 nullptr），count 族返回元素数量
 EMSCRIPTEN_KEEPALIVE
 RenderCommand* wasm_get_render_data() {
     return g_render_commands.data();
@@ -200,8 +221,10 @@ int wasm_get_hit_fx_count() {
     return q ? static_cast<int>(q->items.size()) : 0;
 }
 
-// ========== 敌人管理 ==========
-
+// 函数功能：按 preset_id 生成敌人（0=Pyro 火丘丘，1=Hydro 水史莱姆，2=Cryo 冰大怪，3=Boss）
+// 参数：preset_id — 敌人预设 ID
+// 参数：x/y — 生成位置
+// 返回值：敌人实体 ID；非法 preset_id 或未初始化返回 INVALID_ENTITY
 EMSCRIPTEN_KEEPALIVE
 int wasm_spawn_enemy(int preset_id, float x, float y) {
     if (!g_world) return static_cast<int>(INVALID_ENTITY);
@@ -217,26 +240,37 @@ int wasm_spawn_enemy(int preset_id, float x, float y) {
     return static_cast<int>(e);
 }
 
+// 函数功能：移除指定敌人
+// 参数：entity_id — 敌人实体 ID
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_remove_enemy(int entity_id) {
     if (!g_world) return;
     g_enemy_manager.remove(*g_world, static_cast<Entity>(entity_id));
 }
 
+// 函数功能：清空所有敌人
+// 参数：无
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_clear_enemies() {
     if (!g_world) return;
     g_enemy_manager.clear_all(*g_world);
 }
 
+// 函数功能：查询存活敌人数量
+// 参数：无
+// 返回值：存活敌人数量
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_alive_enemy_count() {
     return g_enemy_manager.alive_count();
 }
 
-// ========== 游戏状态 / 关卡 / 增益 ==========
+// 游戏状态 / 关卡 / 增益查询与操作
 
-// 返回游戏阶段：0=Playing 1=LevelComplete 2=GameOver 3=Victory
+// 函数功能：读取游戏阶段
+// 参数：无
+// 返回值：0=Playing 1=LevelComplete 2=GameOver 3=Victory
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_game_phase() {
     if (!g_world) return 0;
@@ -244,6 +278,9 @@ int wasm_get_game_phase() {
     return gs ? static_cast<int>(gs->phase) : 0;
 }
 
+// 函数功能：读取累计得分
+// 参数：无
+// 返回值：当前得分
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_score() {
     if (!g_world) return 0;
@@ -251,6 +288,9 @@ int wasm_get_score() {
     return gs ? gs->score : 0;
 }
 
+// 函数功能：读取当前关卡编号
+// 参数：无
+// 返回值：关卡编号（未初始化返回 1）
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_level() {
     if (!g_world) return 1;
@@ -258,7 +298,9 @@ int wasm_get_level() {
     return gs ? gs->level : 1;
 }
 
-// 玩家当前血量比例（0-100）
+// 函数功能：查询玩家当前血量百分比
+// 参数：无
+// 返回值：0~100 的血量比例（找不到玩家返回 100）
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_player_hp_ratio() {
     if (!g_world) return 100;
@@ -274,7 +316,9 @@ int wasm_get_player_hp_ratio() {
     return 100;
 }
 
-// 返回候选增益 ID 数组（最多 3 个），写入 out 数组，返回实际数量
+// 函数功能：读取候选增益 ID 列表
+// 参数：out — 调用方提供的输出数组（容量至少为候选数）
+// 返回值：实际写入的数量（最多 3）
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_buff_choices(int* out) {
     if (!g_world || !out) return 0;
@@ -285,14 +329,18 @@ int wasm_get_buff_choices(int* out) {
     return n;
 }
 
-// 选择增益并进入下一关
+// 函数功能：应用所选增益并进入下一关
+// 参数：buff_id — 增益 ID（BuffType）
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_select_buff(int buff_id) {
     if (!g_world || !g_level_system) return;
     g_level_system->apply_buff_and_next(*g_world, static_cast<BuffType>(buff_id));
 }
 
-// 已选增益数量
+// 函数功能：查询已选增益数量
+// 参数：无
+// 返回值：已选增益数量
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_active_buff_count() {
     if (!g_world) return 0;
@@ -300,7 +348,9 @@ int wasm_get_active_buff_count() {
     return gs ? static_cast<int>(gs->active_buffs.size()) : 0;
 }
 
-// 第 idx 个已选增益 ID
+// 函数功能：读取第 idx 个已选增益 ID
+// 参数：idx — 已选增益下标（0-based）
+// 返回值：增益 ID；越界或未初始化返回 -1
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_active_buff(int idx) {
     if (!g_world) return -1;
@@ -318,8 +368,10 @@ int wasm_get_buff_count() {
 }
 
 // 函数功能：把指定增益的显示名称以 UTF-8 拷贝进调用方缓冲区（C++ 为唯一数据源，避免 TS 副本漂移）
-// 参数：id 增益索引（0 ~ count-1）；buf 目标缓冲区指针；buf_len 缓冲区字节数
-// 返回值：写入的字节数（不含终止符）；id 越界或 buf 无效时返回 -1 并将 buf[0] 置 '\0'
+// 参数：id — 增益索引（0 ~ count-1）
+// 参数：buf — 目标缓冲区指针
+// 参数：buf_len — 缓冲区字节数
+// 返回值：写入的字节数（不含终止符）；id 越界或 buf 无效返回 -1 并将 buf[0] 置 '\0'
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_buff_name(int id, char* buf, int buf_len) {
     if (!buf || buf_len <= 0) return -1;
@@ -333,8 +385,10 @@ int wasm_get_buff_name(int id, char* buf, int buf_len) {
 }
 
 // 函数功能：把指定增益的显示描述以 UTF-8 拷贝进调用方缓冲区（C++ 为唯一数据源，避免 TS 副本漂移）
-// 参数：id 增益索引（0 ~ count-1）；buf 目标缓冲区指针；buf_len 缓冲区字节数
-// 返回值：写入的字节数（不含终止符）；id 越界或 buf 无效时返回 -1 并将 buf[0] 置 '\0'
+// 参数：id — 增益索引（0 ~ count-1）
+// 参数：buf — 目标缓冲区指针
+// 参数：buf_len — 缓冲区字节数
+// 返回值：写入的字节数（不含终止符）；id 越界或 buf 无效返回 -1 并将 buf[0] 置 '\0'
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_buff_desc(int id, char* buf, int buf_len) {
     if (!buf || buf_len <= 0) return -1;
@@ -347,12 +401,12 @@ int wasm_get_buff_desc(int id, char* buf, int buf_len) {
     return n;
 }
 
-// ========== Boss 路径调试导出 ==========
-
-// 世界坐标路径缓存（每帧更新，TS 侧读取当前 A* 规划路径做可视化）
-// 2 个 float = {x, y}，最后追加当前 waypoint 索引
+// Boss 路径调试导出：缓存每帧重建，格式为若干 {x, y} 世界坐标点（每 2 个 float 一个点）。
 static std::vector<float> g_boss_path_cache;
 
+// 函数功能：重建并导出首个 Boss 的当前 A* 路径（世界坐标）
+// 参数：无
+// 返回值：路径数组首地址；未初始化返回 nullptr；调试开关关闭时返回空数组首地址
 EMSCRIPTEN_KEEPALIVE
 float* wasm_get_boss_path_data() {
     if (!g_world) return nullptr;
@@ -384,19 +438,21 @@ float* wasm_get_boss_path_data() {
     return g_boss_path_cache.data();
 }
 
+// 函数功能：读取缓存的路径点数量
+// 参数：无
+// 返回值：点数量（须先调用 wasm_get_boss_path_data 填充缓存）
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_boss_path_count() {
-    // 注意：必须先调 wasm_get_boss_path_data() 填充缓存
-    // 这里返回的是点数量（float 数 / 2）
     return static_cast<int>(g_boss_path_cache.size()) / 2;
 }
 
-// ========== Path grid 导出（调试用，不可通行=-1，可通行=0）==========
-// 不可通行格 = 墙体 AABB + 按 PATH_AGENT_CLEARANCE 膨胀带 + 边界一圈，前端据此标红。
-// 受 DEBUG_GRID_EXPAND 独立门控，与 DEBUG_PATH_VIS（路径黄线）解耦。
-
+// 寻路网格导出（调试用）：0 可通行、-1 不可通行（墙体 AABB + PATH_AGENT_CLEARANCE 膨胀带 + 边界）。
+// 由 DEBUG_GRID_EXPAND 独立门控，与 DEBUG_PATH_VIS（路径黄线）解耦。
 static std::vector<float> g_grid_cache;
 
+// 函数功能：按行优先导出寻路网格
+// 参数：无
+// 返回值：网格数组首地址；DEBUG_GRID_EXPAND 关闭时返回 nullptr
 EMSCRIPTEN_KEEPALIVE
 float* wasm_get_costmap_data() {
     if constexpr (!GameConfig::DEBUG_GRID_EXPAND) return nullptr;
@@ -411,8 +467,9 @@ float* wasm_get_costmap_data() {
     return g_grid_cache.data();
 }
 
-// ========== 重置 ==========
-
+// 函数功能：销毁并重建世界（回到训练模式初始状态）
+// 参数：无
+// 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_reset() {
     delete g_world;

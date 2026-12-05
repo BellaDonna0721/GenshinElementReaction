@@ -3,25 +3,11 @@
 #include <algorithm>
 #include "../utils/ElementType.h"
 
-// =====================================================================
-//  ElementStatus —— "元素附着光环"组件（只关心目标身上挂了什么元素）
-//
-//  单一职责：
-//    · 双槽附着元素（水雷共存用）的 gauge/duration 数据
-//    · 待处理命中元素（ElementReactionSystem 消费 HitEventQueue 写入，本帧统一结算）
-//    · 反应脉冲位掩码（OutputSystem 消费后渲染飘字）
-//
-//  不再承载 ICD 命中冷却（见 ElementICDStatus.h）—— 两者是正交关注点：
-//  改光环规则只动本文件，改 ICD 规则只动 ElementICDStatus.h。
-//
-//  嵌套子结构：AttachedSlot / FrozenState 是 ElementStatus 的成员类型，
-//  不是独立组件，统一通过 ElementStatus::AttachedSlot 作用域访问。
-// =====================================================================
+// ElementStatus —— 元素附着状态：双槽附着元素、冻元素、待处理命中与反应脉冲掩码。
+// 只关心"身上挂了什么"；命中冷却（ICD）在 ElementICDStatus，两者正交。
 
 struct ElementStatus {
-    // =================================================================
-    //  子结构：单个附着元素槽
-    // =================================================================
+    // 单个附着元素槽（双槽共存时各占一槽）
     struct AttachedSlot {
         ElementType type          = ElementType::None;
         float       gauge         = 0.0f;   // 当前量（随时间衰减）
@@ -39,15 +25,9 @@ struct ElementStatus {
         }
     };
 
-    // =================================================================
-    //  子结构：冻结状态（冻元素）
-    //
-    //  水冰 1:1 反应生成冻元素，冻元素表现为冰附着但有独立的动态衰减规则：
-    //    · 冻结中：初始 0.4/s，每秒 +0.1（递增衰减）
-    //    · 解除后：每秒 -0.2 回归 0.4（为下一次冻结的初始速率做准备）
-    //  冻元素可被扩散/融化/超导/碎冰消耗，归零后解除冻结。
-    //  藏元素：冻结时未消耗完的水/冰放入 attached_slots 共存。
-    // =================================================================
+    // 冻结状态：水冰 1:1 生成冻元素（表现为冰附着，但有独立动态衰减）。
+    // 冻结中初始 0.4/s 且每秒 +0.1；解冻后每秒 -0.2 回归 0.4。
+    // 冻元素可被扩散/融化/超导/结晶消耗，归零即解冻；藏元素放入 attached_slots 共存。
     struct FrozenState {
         float gauge         = 0.0f;   // 冻元素量
         float initial_gauge = 0.0f;   // 本次冻结周期的最大冻元素量（量条基线：gauge/initial_gauge）
@@ -79,15 +59,11 @@ struct ElementStatus {
     ElementStrength pending_strength = ElementStrength::Weak;
     float           pending_base_damage = 0.0f;  // 触发攻击的基础伤害（增幅反应倍率计算用，ElementReactionSystem 写入）
 
-    // —— 反应脉冲位掩码（OutputSystem 每帧消费一次，16 位最多同时标记 16 种反应）
-    //   位 index = static_cast<int>(ReactionType)：
-    //     bit 0 = None（始终 0，无用）
-    //     bit 1 = Vaporize, bit 2 = ReverseVaporize, bit 3 = Melt, ...
-    //     bit 13 = Crystallize（当前上限）
-    //   同帧发生的多个反应通过 OR 叠加（阶段 2 感电 DoT 与阶段 3 新触发反应不再互相覆盖）。
+    // 反应脉冲位掩码（OutputSystem 每帧消费一次）：位下标 = ReactionType 枚举值，
+    // 同帧多反应 OR 叠加；当前最大 bit 13（Crystallize），故 uint16 足够。
     uint16_t pending_reaction_mask = 0;
 
-    // =============== 查询工具 ===============
+    // 查询工具
     // 至少一个槽位有元素 → 视为 active（敌人身上有 aura 环）
     bool is_active() const { return attached_slots[0].is_valid() || attached_slots[1].is_valid(); }
 
@@ -114,7 +90,7 @@ struct ElementStatus {
         return nullptr;
     }
 
-    // =============== 写工具 ===============
+    // 写工具
     void clear_pending() {
         pending_element       = ElementType::None;
         pending_strength      = ElementStrength::Weak;
@@ -135,7 +111,11 @@ struct ElementStatus {
     }
 };
 
-// ===== 统一附着入口（兼容旧调用点：找空 slot 写入；没空就覆盖 attached_slots[0]）=====
+// 函数功能：把元素写入空槽（无空槽时覆盖 attached_slots[0]）
+// 参数：s — 目标组件
+// 参数：type — 附着元素
+// 参数：strength — 强度档
+// 返回值：无
 inline void attach_element(ElementStatus& s, ElementType type, ElementStrength strength) {
     ElementStrengthParams p = get_element_strength_params(strength);
     ElementStatus::AttachedSlot* target = s.find_empty_slot();

@@ -1,3 +1,5 @@
+// ElementReactionSystem：元素附着/衰减/反应解析（四阶段：ICD → 附着衰减 → 感电 DoT → 命中结算）；
+// 只写 DamageQueue，伤害由 DamageSystem 统一结算。
 #include "ElementReactionSystem.h"
 #include "../components/ElementICDStatus.h"
 #include "../components/Transform.h"
@@ -18,7 +20,9 @@
 #include <cmath>
 #include <numbers>
 
-// 增幅反应倍率表（仅蒸发/融化；其余反应 0 表示非增幅反应）
+// 函数功能：取增幅反应（蒸发/融化）的伤害倍率。
+// 参数：rt — 反应类型
+// 返回值：倍率；非增幅反应返回 0
 static float get_amplifying_multiplier(ReactionType rt) {
     switch (rt) {
         case ReactionType::Vaporize:        return 2.0f;  // 水打火
@@ -29,9 +33,9 @@ static float get_amplifying_multiplier(ReactionType rt) {
     }
 }
 
-// 剧变反应伤害系数表（超载/感电/超导/扩散）
-//   剧变伤害 = 元素精通 × 系数（与子弹基础伤害无关）
-//   系数取自原神原版：超载2.0 / 感电1.2 / 超导1.0 / 扩散1.2
+// 函数功能：取剧变反应伤害系数（伤害 = 元素精通 × 系数，与子弹基础伤害无关）。
+// 参数：rt — 反应类型
+// 返回值：系数；非剧变反应返回 0
 static float get_transformative_coefficient(ReactionType rt) {
     switch (rt) {
         case ReactionType::Overload:       return 2.0f;
@@ -45,8 +49,9 @@ static float get_transformative_coefficient(ReactionType rt) {
     }
 }
 
-// 剧变反应飘字颜色对应的元素（决定伤害数字的颜色）
-//   超载→火、感电→雷、超导→冰、扩散→对应被扩散的元素
+// 函数功能：取剧变反应飘字颜色对应的元素。
+// 参数：rt — 反应类型
+// 返回值：元素类型；非剧变反应返回 None
 static ElementType get_transformative_damage_element(ReactionType rt) {
     switch (rt) {
         case ReactionType::Overload:       return ElementType::Pyro;
@@ -60,7 +65,12 @@ static ElementType get_transformative_damage_element(ReactionType rt) {
     }
 }
 
-// 统一写入剧变反应伤害事件到 DamageQueue
+// 函数功能：向 DamageQueue 写入一段剧变反应伤害事件。
+// 参数：dq — 伤害队列（可为 nullptr）
+// 参数：target — 承受伤害的实体
+// 参数：rt — 反应类型
+// 参数：em — 元素精通
+// 返回值：无
 static void push_transformative_damage(DamageQueue* dq, Entity target, ReactionType rt, float em) {
     if (!dq) return;
     float coeff = get_transformative_coefficient(rt);
@@ -74,15 +84,11 @@ static void push_transformative_damage(DamageQueue* dq, Entity target, ReactionT
     dq->events.push_back(ev);
 }
 
-// =====================================================================
-//  结晶反应：在目标周围生成护盾晶片道具
-//
-//  规则：
-//    · 晶片存活 10 秒（Lifetime 控制，过期由 LifetimeSystem 销毁）
-//    · 场上同时最多存在 3 个晶片，超过则销毁最早生成的（Lifetime.remaining 最小）
-//    · 位置：目标坐标 + 随机方向偏移（避开敌人身体重叠）
-//    · 外观：土黄色小圆（岩元素色）
-// =====================================================================
+// 函数功能：在目标附近生成结晶护盾晶片（存活 10s，场上最多 3 个，超出销毁最早生成的）。
+// 参数：world — ECS 世界
+// 参数：target — 产生反应的目标
+// 参数：reacted_element — 参与反应的元素
+// 返回值：无
 static void spawn_crystallize_shard(World& world, Entity target, ElementType reacted_element) {
     Transform* tt = world.get_component<Transform>(target);
     if (!tt) return;
@@ -152,8 +158,11 @@ static void spawn_crystallize_shard(World& world, Entity target, ElementType rea
     world.add_component<ShieldPickup>(shard, sp);
 }
 
-// 构造函数：注册所有元素反应规则
+// 函数功能：注册所有元素反应规则。
+// 参数：无
+// 返回值：无
 ElementReactionSystem::ElementReactionSystem() {
+    // 注册一条规则到 m_rule_map（同键覆盖）。
     auto add_rule = [this](
         ElementType trigger, ElementType target, ReactionType result,
         bool consumes_target, bool consumes_trigger, float target_cost_per_trigger
@@ -209,7 +218,10 @@ ElementReactionSystem::ElementReactionSystem() {
     add_rule(ElementType::Geo,    ElementType::Cryo,   ReactionType::Crystallize,      true,true, 0.5f);
 }
 
-// 基于 myUnorderedMap 的 O(1) 查表
+// 函数功能：查反应规则表。
+// 参数：trigger — 触发元素
+// 参数：target — 目标附着元素
+// 返回值：命中的规则指针；未命中返回 nullptr
 const ReactionRule* ElementReactionSystem::find_rule(
     ElementType trigger, ElementType target) const
 {
@@ -217,7 +229,10 @@ const ReactionRule* ElementReactionSystem::find_rule(
     return p ? &p->second : nullptr;
 }
 
-// 阶段 1：每个附着槽独立自然衰减 + 冻元素动态衰减
+// 函数功能：阶段 1：各附着槽独立自然衰减，并处理冻元素的动态衰减。
+// 参数：elem — 目标元素状态
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void ElementReactionSystem::decay_slots(ElementStatus& elem, float dt) {
     for (int i = 0; i < 2; ++i) {
         ElementStatus::AttachedSlot& s = elem.attached_slots[i];
@@ -231,7 +246,7 @@ void ElementReactionSystem::decay_slots(ElementStatus& elem, float dt) {
         }
     }
 
-    // —— 冻元素衰减 ——
+    // 冻元素衰减
     // 冻结中：初始 0.4/s，每秒 +0.1（递增衰减）
     // 解除后：每秒 -0.2 回归 0.4（为下一次冻结的初始速率做准备）
     ElementStatus::FrozenState& fz = elem.frozen;
@@ -257,7 +272,13 @@ void ElementReactionSystem::decay_slots(ElementStatus& elem, float dt) {
     }
 }
 
-// 阶段 2：感电 DoT 1 秒节拍（水-0.4、雷-0.4，写脉冲反应标签 + 剧变伤害）
+// 函数功能：阶段 2：感电 1 秒 DoT 节拍，双方各扣 0.4 并写脉冲反应标签 + 剧变伤害。
+// 参数：elem — 目标元素状态
+// 参数：dt — 帧时间（秒）
+// 参数：dq — 伤害队列
+// 参数：entity — 承受伤害的实体
+// 参数：em — 元素精通
+// 返回值：无
 void ElementReactionSystem::tick_electrocharged_dot(ElementStatus& elem, float dt, DamageQueue* dq, Entity entity, float em) {
     ElementStatus::AttachedSlot* h = elem.find_slot(ElementType::Hydro);
     ElementStatus::AttachedSlot* elec = elem.find_slot(ElementType::Electro);
@@ -287,7 +308,10 @@ void ElementReactionSystem::tick_electrocharged_dot(ElementStatus& elem, float d
     if (!h || !elec) elem.electrocharged_cooldown = 0.0f;
 }
 
-// 构建反应顺序优先级队列：水雷共存先和雷反应，余量再和水反应；单元素目标只返回该元素
+// 函数功能：构建反应优先级队列：雷优先，其余按槽序（水雷共存先反应雷，余量再反应水）。
+// 参数：elem — 目标元素状态
+// 参数：ordered_out — 输出槽指针数组（容量 2）
+// 返回值：有效槽数量
 int ElementReactionSystem::build_priority_slots(ElementStatus& elem, ElementStatus::AttachedSlot** ordered_out) {
     int n = 0;
     // 雷元素优先
@@ -301,7 +325,10 @@ int ElementReactionSystem::build_priority_slots(ElementStatus& elem, ElementStat
     return n;
 }
 
-// update() — 四阶段主流水线
+// 函数功能：四阶段主流水线：ICD 衰减 → 附着衰减 → 感电 DoT → 命中反应结算。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void ElementReactionSystem::update(World& world, float dt) {
     // 全局伤害队列（挂 Entity 0）：增幅反应触发时写入反应伤害事件
     DamageQueue* dmg_queue = world.get_component<DamageQueue>(0);
@@ -342,7 +369,7 @@ void ElementReactionSystem::update(World& world, float dt) {
         }
     }
 
-    // 规则⑤：对所有带 ElementStatus + ElementICDStatus 的实体生效（玩家/敌人统一处理）
+    // 对所有带 ElementStatus + ElementICDStatus 的实体生效（玩家/敌人统一处理）。
     for (auto e : world.query<ElementStatus, ElementICDStatus>()) {
         auto* elem = world.get_component<ElementStatus>(e);
         auto* icd  = world.get_component<ElementICDStatus>(e);
@@ -373,7 +400,7 @@ void ElementReactionSystem::update(World& world, float dt) {
             float damage_mult = 1.0f;
             ReactionType damage_reaction = ReactionType::None;  // 记录实际触发的反应类型
 
-            // ===== 冻结状态专用反应逻辑 =====
+            // 冻结状态下的反应优先级（冻元素视为冰）：
             // 冻元素表现为冰附着，反应优先级不同于普通附着：
             //   水/冰：有对立藏元素 → 1:1 反应生成冻元素(2×量)，后手不残留；
             //          无对立藏元素 → 不与冻反应，附着为藏元素（同元素刷新）
@@ -654,7 +681,7 @@ void ElementReactionSystem::update(World& world, float dt) {
                 }
             }
 
-            // —— 统一推送一次伤害事件 ——
+            // 统一推送一次伤害事件：
             //   无反应：amount = base_damage × 1.0
             //   增幅反应：amount = base_damage × mult × elem_dmg_mult
             //   保证每次命中只产生一个伤害飘字

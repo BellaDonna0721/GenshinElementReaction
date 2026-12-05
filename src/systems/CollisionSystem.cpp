@@ -11,9 +11,17 @@
 
 namespace {
 
-// 圆 vs 轴对齐矩形（AABB）碰撞检测 + 推开向量计算
-//   圆心 (cx, cy) 半径 r；矩形中心 (rx, ry) 半宽 hw 半高 hh
-//   返回值：true=碰撞；若碰撞且 push_x/push_y 非空，则写入推开方向（单位向量 × 重叠量）
+// 函数功能：圆 vs 轴对齐矩形（AABB）碰撞检测并计算推开向量。
+// 参数：cx — 圆心 X
+// 参数：cy — 圆心 Y
+// 参数：r — 圆半径
+// 参数：rx — 矩形中心 X
+// 参数：ry — 矩形中心 Y
+// 参数：hw — 矩形半宽
+// 参数：hh — 矩形半高
+// 参数：push_x — 输出推开向量 X
+// 参数：push_y — 输出推开向量 Y
+// 返回值：碰撞返回 true，否则 false
 bool circle_rect_collide(float cx, float cy, float r,
                          float rx, float ry, float hw, float hh,
                          float& push_x, float& push_y) {
@@ -31,7 +39,7 @@ bool circle_rect_collide(float cx, float cy, float r,
 
     if (dist_sq > r * r) return false;
 
-    // —— 计算推开向量 ——
+    // 计算推开向量
     float dist = std::sqrt(dist_sq);
     if (dist > 0.0001f) {
         // 圆心在矩形外：沿圆心→最近点方向推开
@@ -59,10 +67,14 @@ bool circle_rect_collide(float cx, float cy, float r,
 
 }
 
+// 函数功能：执行本帧全部碰撞检测与物理响应，并把命中事实写入 HitEventQueue。
+// 参数：world — ECS 世界
+// 参数：dt — 未使用
+// 返回值：无
 void CollisionSystem::update(World& world, float dt) {
     (void)dt;
 
-    // ========== 收集三层实体 ==========
+    // 收集子弹/敌人/墙体/道具与玩家。
     std::vector<Entity> bullets;
     std::vector<Entity> enemies;
     std::vector<Entity> walls;
@@ -78,8 +90,7 @@ void CollisionSystem::update(World& world, float dt) {
         else if (id->identity_type == Identity::Player)  player = e;
     }
 
-    // ========== ① 可移动实体（玩家/敌人） vs 墙体：推开 ==========
-    // 玩家和敌人都是球形 SphereCollider，墙体是 BoxCollider
+    // ① 玩家/敌人（球体） vs 墙体（矩形）：推开并沿墙滑动。
     for (auto e : world.query<Transform, SphereCollider, IdentityTag>()) {
         auto* id = world.get_component<IdentityTag>(e);
         if (id->identity_type != Identity::Player &&
@@ -97,9 +108,8 @@ void CollisionSystem::update(World& world, float dt) {
             if (circle_rect_collide(t->x, t->y, col->radius,
                                     wt->x, wt->y, rc->width * 0.5f, rc->height * 0.5f,
                                     px, py)) {
-                // 敌人撞墙：记录推开方向（单位法向），供 AI 下一帧反向避让。
-                // 物理推到位移用带模长的 px/py（下方 t->x += px），此处只写方向，与模长解耦，
-                // 保证与边界/敌人互撞来源量纲一致（均为单位法向累加）。
+                // 敌人撞墙：记录单位法向供 AI 反向避让；位移用带模长的 px/py，
+                // 反馈只写方向，与边界/敌人互撞来源量纲一致。
                 if (id->identity_type == Identity::Enemy) {
                     auto* oc = world.get_component<ObstacleContact>(e);
                     if (oc) {
@@ -115,8 +125,8 @@ void CollisionSystem::update(World& world, float dt) {
                 t->x += px;
                 t->y += py;
 
-                // === 沿墙滑动：去掉 velocity 的墙法向分量，保留切向 ===
-                // push 向量方向为"墙→实体外"，dot(v, n̂) < 0 表示 velocity 朝墙撞
+                // 沿墙滑动：去掉 velocity 的墙法向分量，保留切向。
+                // push 方向为"墙→实体外"，dot(v, n̂) < 0 表示朝墙撞。
                 auto* v = world.get_component<Velocity>(e);
                 if (v) {
                     float plen = std::sqrt(px * px + py * py);
@@ -134,11 +144,8 @@ void CollisionSystem::update(World& world, float dt) {
         }
     }
 
-    // ========== ② 敌人 vs 世界边界：贴边检测 → AI 反向 ==========
-    // 注意：MovementSystem 已经做了基于 radius 的 clamp（先于 Collision 执行），
-    // 所以到这里实体位置已经在边界上了，越界检测（t->y + pr > WORLD_H）永远不会命中。
-    // 改成检测"贴边且朝边界方向移动"的状态，直接发 blocked 让 AI 下一帧反向。
-    // 坐标不再重复推回（Movement 已保证位置正确）。
+    // ② 敌人 vs 世界边界：MovementSystem 已按半径夹紧，这里只检测"贴边且朝边界移动"，
+    // 写 blocked 让 AI 下一帧反向，并去掉速度的边界法向分量（滑墙）。
     for (auto en : enemies) {
         auto* t  = world.get_component<Transform>(en);
         auto* col = world.get_component<SphereCollider>(en);
@@ -150,8 +157,8 @@ void CollisionSystem::update(World& world, float dt) {
         float pr = col->radius;
         float eps = 0.1f;
 
-        // === 沿边界滑动：贴边时去掉朝边界方向的 velocity 分量，保留切向 ===
-        // 边界 push 向量方向为"边界→实体内"（远离边界），dot(v, n̂) < 0 表示朝边界撞
+        // 沿边界滑动：贴边时去掉朝边界方向的 velocity 分量，保留切向。
+        // 边界 push 方向为"边界→实体内"（远离边界），dot(v, n̂) < 0 表示朝边界撞。
         auto mark_blocked_and_slide = [&](float nx, float ny) {
             oc->blocked = true; oc->block_push_x += nx; oc->block_push_y += ny;
             float dot = v->vx * nx + v->vy * ny;
@@ -179,8 +186,7 @@ void CollisionSystem::update(World& world, float dt) {
         }
     }
 
-    // ========== ③ 敌人 vs 敌人：互相推开 ==========
-    // 圆-圆碰撞，重叠时沿连线方向各推开一半，避免敌人叠在一起
+    // ③ 敌人 vs 敌人：圆-圆重叠时沿连线各推开一半，避免叠在一起。
     for (size_t i = 0; i < enemies.size(); ++i) {
         auto* t1 = world.get_component<Transform>(enemies[i]);
         auto* c1 = world.get_component<SphereCollider>(enemies[i]);
@@ -218,9 +224,8 @@ void CollisionSystem::update(World& world, float dt) {
         }
     }
 
-    // ========== ④ 子弹命中检测：只记录事件，不处理业务 ==========
-    // 命中后 push 到 HitEventQueue，由 ElementReactionSystem（写附着）和
-    // OutputSystem（生成特效 + 归池）顺序消费
+    // ④ 子弹命中：按阵营分流检测，只写 HitEventQueue；
+    // 由 ElementReactionSystem（写附着）和 OutputSystem（特效 + 归池）顺序消费。
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
     if (!hit_queue) return;
 
@@ -294,9 +299,7 @@ void CollisionSystem::update(World& world, float dt) {
         if (hit) hit_queue->events.push_back(ev);
     }
 
-    // ========== ⑤ 敌人 vs 玩家：接触检测 → 写接触事件 ==========
-    // 只记录几何接触事实，不做物理推开、不处理冷却/伤害；
-    // 冷却判定与伤害由 DamageSystem 消费 EnemyTouchPlayer 事件完成。
+    // ⑤ 敌人 vs 玩家：只写 EnemyTouchPlayer 接触事实，冷却与伤害由 DamageSystem 处理。
     if (player != INVALID_ENTITY) {
         auto* pt = world.get_component<Transform>(player);
         auto* pc = world.get_component<SphereCollider>(player);
@@ -319,7 +322,7 @@ void CollisionSystem::update(World& world, float dt) {
                 }
             }
 
-            // ⑥ 玩家 vs 道具：接触检测 → PickupSystem 消费
+            // ⑥ 玩家 vs 道具：写 PlayerTouchPickup 事件，由 PickupSystem 消费。
             for (auto pk : pickups) {
                 auto* kt = world.get_component<Transform>(pk);
                 auto* kc = world.get_component<SphereCollider>(pk);

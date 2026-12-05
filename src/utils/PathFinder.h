@@ -7,25 +7,13 @@
 #include <numbers>
 #include <queue>
 
-// =====================================================================
-//  PathFinder —— A* 路径规划
-//
-//  核心设计：
-//    · 几何膨胀建网格：cell 中心到任一墙体 AABB 的距离 < PATH_AGENT_CLEARANCE
-//      即标记不可通行。等价于把墙体按 agent 半径做 Minkowski 膨胀后再栅格化，
-//      路径中心线恒有 radius 净空，直线段可贴墙且不穿模，运行时无需碰撞兜底。
-//    · 对角规则：No corner cut（两侧正交都可通行才允许）。
-//    · 路径简化：LOS 拉直可直达的中间点，保留方向变化的拐角。
-//      LOS 用连续几何净空校验（点到墙 AABB / 边界的真实距离 ≥ clearance），
-//      而非离散 cell 采样，避免拉直线段切墙穿墙。
-//    · 起点/终点若落在不可通行格，取周围 8 邻域欧式最近的可通行格，
-//      避免重算时航点指到身后造成前进-回拉抖动。
-// =====================================================================
+// PathFinder —— A* 网格寻路（静态状态：grid + 墙体 AABB 列表）。
+// 约定：grid 按 PATH_AGENT_CLEARANCE 做几何膨胀（cell 中心到墙 AABB 距离判定），
+// 对角禁切角；输出路径用连续几何净空做 LOS 拉直，只保留拐点。
 
 namespace PathFinder {
 
-// === 网格 ===
-// true = 可通行，false = 墙 / 边界
+// 网格：true = 可通行，false = 墙/边界（含膨胀带）
 inline std::vector<std::vector<bool>> grid;
 
 // 墙体 AABB 列表（build_grid 时保存，供几何净空校验复用，避免只依赖离散 grid）
@@ -37,12 +25,13 @@ inline bool  point_in_world(float px, float py);
 inline bool  point_inside_wall(float px, float py);
 inline float point_clearance_sq(float px, float py);
 
+// 重置 grid 为 GRID_H × GRID_W 且全部不可通行
 inline void ensure_size() {
     grid.resize(GameConfig::PATH_GRID_H);
     for (auto& row : grid) row.assign(GameConfig::PATH_GRID_W, false);
 }
 
-// 世界坐标 → cell 坐标
+// 世界坐标 → cell 下标（越界 clamp 到 [0, PATH_GRID_W-1]）
 inline int world_to_cell(float v) {
     int c = static_cast<int>(v / GameConfig::PATH_CELL_SIZE);
     if (c < 0) c = 0;
@@ -55,19 +44,13 @@ inline float cell_center(int c) {
     return c * GameConfig::PATH_CELL_SIZE + GameConfig::PATH_CELL_SIZE * 0.5f;
 }
 
-// 线段连线是否全程拥有足够几何净空（连续采样，1px 步长）。
-// 用点到墙体 AABB / 世界边界的真实最近距离判定，替代离散 cell 采样——
-// 离散采样会把"穿入墙实体"和"落在膨胀带"混为一谈（grid 中都是 false），
-// 导致 find_reachable 误选墙对面的起点、路径简化拉直穿墙。几何版显式区分：
-//   · 穿入墙实体 / 出界 —— 任何情况都不可走；
-//   · 膨胀带（墙外 0~clearance）—— allow_blocked_start 时起点侧容忍。
-// 参数：
-//   x0, y0             — 输入：线段起点世界坐标（通常是实体当前位置，可能落在膨胀带内）。
-//   x1, y1             — 输入：线段终点世界坐标（通常是候选 cell 的中心）。
-//   allow_blocked_start — 输入：是否容忍起点侧连续处于膨胀带。
-//                          true = 跳过起点侧的膨胀带采样，进入净空充足区后才开始严格校验；
-//                          false（默认）= 起点就必须净空充足，全程严格校验。
-// 返回：线段从进入净空充足区起全程可走返回 true；全程没进入过或中途被挡返回 false。
+// 函数功能：线段是否全程拥有足够几何净空（1px 连续采样；出界/穿墙一律不可走，膨胀带仅起点侧可容忍）
+// 参数：x0 — 线段起点世界 x（通常是实体当前位置，可能落在膨胀带内）
+// 参数：y0 — 线段起点世界 y
+// 参数：x1 — 线段终点世界 x（通常是候选 cell 中心）
+// 参数：y1 — 线段终点世界 y
+// 参数：allow_blocked_start — true 时跳过起点侧膨胀带，进入净空充足区后才严格校验
+// 返回值：从进入净空充足区起全程可走返回 true；全程未进入或中途被挡返回 false
 inline bool segment_walkable(float x0, float y0, float x1, float y1,
                              bool allow_blocked_start = false) {
     const float clear_sq = GameConfig::PATH_AGENT_CLEARANCE * GameConfig::PATH_AGENT_CLEARANCE;
@@ -101,7 +84,8 @@ inline float point_rect_dist_sq(float px, float py, float rx, float ry, float hw
 }
 
 // 函数功能：判断点是否在世界矩形范围内
-// 参数：px — 输入：点的世界 x 坐标；py — 输入：点的世界 y 坐标
+// 参数：px — 点的世界 x 坐标
+// 参数：py — 点的世界 y 坐标
 // 返回值：在 [0,WORLD_W]×[0,WORLD_H] 内返回 true，否则 false
 inline bool point_in_world(float px, float py) {
     return px >= 0.0f && px <= GameConfig::WORLD_W &&
@@ -109,8 +93,9 @@ inline bool point_in_world(float px, float py) {
 }
 
 // 函数功能：判断点是否穿入任一墙体实体内部
-// 参数：px — 输入：点的世界 x 坐标；py — 输入：点的世界 y 坐标
-// 返回值：落在某堵墙 AABB 内部返回 true，否则 false
+// 参数：px — 点的世界 x 坐标
+// 参数：py — 点的世界 y 坐标
+// 返回值：落在某堵墙 AABB 内返回 true，否则 false
 inline bool point_inside_wall(float px, float py) {
     for (const auto& wd : g_walls) {
         float hw = wd.w * 0.5f, hh = wd.h * 0.5f;
@@ -120,9 +105,10 @@ inline bool point_inside_wall(float px, float py) {
     return false;
 }
 
-// 函数功能：计算点到最近墙体 AABB 表面或世界边界的净空距离平方
-// 参数：px — 输入：点的世界 x 坐标；py — 输入：点的世界 y 坐标
-// 返回值：到最近障碍（墙表面或世界边界）的距离平方；点在墙内时返回到表面的距离平方（是否穿入由 point_inside_wall 判定）
+// 函数功能：计算点到最近障碍（墙 AABB 表面或世界边界）的净空距离平方
+// 参数：px — 点的世界 x 坐标
+// 参数：py — 点的世界 y 坐标
+// 返回值：最近障碍距离的平方；点在墙内时返回 0（是否穿入由 point_inside_wall 判定）
 inline float point_clearance_sq(float px, float py) {
     float min_sq = 1e18f;
     for (const auto& wd : g_walls) {
@@ -181,18 +167,13 @@ inline void build_grid(const std::vector<WallDef>& walls,
     g_walls = walls;
 }
 
-// 从世界坐标 (px,py) 出发，在 (cx,cy) 周围找最近的、可达的可通行 cell。
-// 可达 = 从 (px,py) 到该 cell 中心的线段可走（allow_blocked_start：容忍 px,py 自身在膨胀格）。
-// 参数：
-//   px, py      — 输入：实体当前世界坐标。
-//   cx, cy      — 输入/输出：传入为 (px,py) 所在的原始 cell；返回时被改写为找到的最近可达 cell。
-//   max_radius  — 输入：搜索半径（单位：格），从 r=0 向外逐层环形扫描 (cx,cy) 的候选 cell；
-//                 找到首个含可达格的环即返回该环内欧式最近者（外层环不可能更近），
-//                 默认 24（≈600px，覆盖半场 / 深凹槽开口）：clearance(36) > cell(25) 时
-//                 膨胀带可厚达 2 格，凹角处 1 格邻域可能全被覆盖；若出生点塞进深凹槽，
-//                 开口可能在十几格外，必须扩大半径才搜得到起点。命中即停，正常 1~2 环
-//                 就返回，仅被完全包围的死角才会扫满，性能可接受。
-// 返回：找到可达 cell 返回 true（结果写入 cx,cy）；邻域内无任何可达 cell 返回 false。
+// 函数功能：在 (cx,cy) 周围由内向外找最近的可达 cell（可通行且与 (px,py) 线段可走）
+// 参数：px — 实体当前世界 x 坐标
+// 参数：py — 实体当前世界 y 坐标
+// 参数：cx — 传入为 (px,py) 所在原始 cell 的 x；返回时改写为找到的 cell x
+// 参数：cy — 同上，返回 cell y
+// 参数：max_radius — 最大搜索环数（单位：格，默认 24 ≈600px；膨胀带可厚达 2 格，深凹槽开口可能在十几格外）
+// 返回值：找到返回 true（结果写入 cx,cy）；邻域内无任何可达 cell 返回 false
 inline bool find_reachable_cell(float px, float py, int& cx, int& cy, int max_radius = 24) {
     const int W = GameConfig::PATH_GRID_W;
     const int H = GameConfig::PATH_GRID_H;
@@ -239,20 +220,24 @@ inline bool find_reachable_cell(float px, float py, int& cx, int& cy, int max_ra
     return false;
 }
 
-// === 几何视线检测 ===
-// 两端 cell 中心连线是否全程净空充足（严格，不容忍膨胀带）。
-// 替代原 Bresenham 离散采样：Bresenham 只查 cell 中心是否可走，无法保证
-// 连线段全程离墙 ≥ clearance，拉直后会在拐角切墙甚至穿薄墙。
-// 参数：x0 — 输入：起点 cell x 坐标；y0 — 输入：起点 cell y 坐标；
-//       x1 — 输入：终点 cell x 坐标；y1 — 输入：终点 cell y 坐标
-// 返回值：连线全程净空 ≥ PATH_AGENT_CLEARANCE 返回 true，否则 false
+// 函数功能：两 cell 中心连线是否全程净空充足（严格，不容忍膨胀带）
+// 参数：x0 — 起点 cell x
+// 参数：y0 — 起点 cell y
+// 参数：x1 — 终点 cell x
+// 参数：y1 — 终点 cell y
+// 返回值：全程净空 ≥ PATH_AGENT_CLEARANCE 返回 true，否则 false
 inline bool has_line_of_sight(int x0, int y0, int x1, int y1) {
     return segment_walkable(cell_center(x0), cell_center(y0),
                             cell_center(x1), cell_center(y1), false);
 }
 
-// === A* ===
-// 输入：起点/终点世界像素坐标，输出：cell 坐标路径（不含起点，已简化）
+// 函数功能：A* 求绕墙路径（输出网格坐标，不含起点，已按 LOS 简化）
+// 参数：sx — 起点世界 x
+// 参数：sy — 起点世界 y
+// 参数：ex — 终点世界 x
+// 参数：ey — 终点世界 y
+// 参数：path_out — 输出 cell 坐标路径（不含起点，只保留拐点）
+// 返回值：找到返回 true；起点/终点不可达或无路返回 false
 inline bool find_path(float sx, float sy, float ex, float ey,
                       std::vector<std::pair<short, short>>& path_out) {
     path_out.clear();
@@ -377,11 +362,14 @@ inline bool find_path(float sx, float sy, float ex, float ey,
     return true;
 }
 
-// === 世界坐标转换 + 路径缓存（WASM 导出用）===
+// 世界坐标路径点（像素），供 WASM 导出
 struct PathPoint {
     float x, y;
 };
 
+// 函数功能：把 cell 路径转成各 cell 中心的世界坐标
+// 参数：cell_path — 输入 cell 坐标路径
+// 返回值：世界坐标路径点列表
 inline std::vector<PathPoint> cell_path_to_world(const std::vector<std::pair<short, short>>& cell_path) {
     std::vector<PathPoint> result;
     result.reserve(cell_path.size());

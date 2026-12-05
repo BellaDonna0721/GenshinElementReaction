@@ -2,15 +2,8 @@
 #include <cstdint>
 #include <vector>
 
-// =====================================================================
-//  DamageNumberQueue —— 伤害飘字队列（单例组件，挂 Entity 0）
-//
-//  写入方：DamageSystem（帧首清空，扣血时 push 一条）
-//  消费方：wasm_api 直接读取 numbers vector 供 TS 渲染
-//
-//  生命周期由写入方管理：DamageSystem::update 开头 clear，本帧写入的飘字
-//  留存至下一帧 DamageSystem 清空之前，TS 在系统管线结束后读取。
-// =====================================================================
+// DamageNumberQueue —— 伤害飘字队列（单例，挂 Entity 0）：DamageSystem 帧首清空并写入，
+// wasm_api 在管线结束后读取 numbers 供 TS 渲染。
 
 // 单例组件：本帧产生的所有伤害飘字
 struct DamageNumberQueue {

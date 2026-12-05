@@ -2,51 +2,34 @@
 #include <cstdint>
 #include "../utils/ElementType.h"
 
-// =====================================================================
-//  ElementICDStatus —— "元素命中冷却"组件（Internal Cooldown）
+// ElementICDStatus —— 元素命中冷却（ICD）组件：每个目标实体独立持有
+// 7(元素) × 2(档位) = 14 组 {timer, counter}，控制同一元素+档位的附着频率。
+// 与 ElementStatus（光环）正交，本组件只决定"这次命中放不放行"。
 //
-//  单一职责：
-//    · 每个目标实体（玩家/敌人）独立持有 6(元素) × 2(档位) = 12 组
-//      {timer, counter}，控制同一元素+档位攻击的附着频率。
-//    · 与 ElementStatus（光环）完全正交：
-//        - ElementStatus 关心"目标身上挂了什么元素"
-//        - ElementICDStatus 关心"这次命中要不要放行"
-//      两者通过 World 的 query<ElementStatus, ElementICDStatus>() 在
-//      系统层组合，组件本身互不依赖（都只依赖 ElementType.h）。
-//
-//  规则：
-//    · 分组 key = (触发元素类型 × 攻击档位) 二元组 —— 彼此完全独立
-//      - 6 种元素：Pyro/Hydro/Electro/Cryo/Anemo/Geo（下标 0=None，1-6 对应元素，含风岩）
-//      - 2 种档位：Weak/Medium → 档 0；Strong/ExtraStrong → 档 1
-//      → 每实体 6×2=12 组独立 {timer, counter}
-//    · 每组各自：
-//      · timer==0 停表；首次命中立刻启动新一轮（timer=2.5s, counter=0）
-//      · 每次命中 counter += 1（拦截也计入）
-//      · 放行条件 counter%3==1 → 序列 1,4,7,10…
-//      · 周期到点 timer<=0 → counter=0 且 timer 归零停表，下次命中重启新一轮
-//    · 命中若被 ICD 拦截：既不挂元素也不触发反应
-// =====================================================================
+// 规则（每组独立）：
+//   · timer<=0 停表；首次命中开启新一轮（2.5s, counter=0）
+//   · 每次命中 counter += 1（被拦截也计入），counter%3==1 时放行（序列 1,4,7…）
+//   · 周期结束 timer/counter 归零，下次命中重启
+//   · 被拦截的命中不挂元素、不触发反应
 struct ElementICDStatus {
-    // None=0, Pyro=1..Geo=6 → 直接用枚举值当下标
-    static constexpr int ELEM_DIM = 7;
-    static constexpr int GEAR_DIM = 2;  // 2 档（Weak=0 / Strong=1）
+    static constexpr int ELEM_DIM = 7;  // None=0 + 六元素，直接用枚举值做下标
+    static constexpr int GEAR_DIM = 2;  // 0=Weak/Medium；1=Strong（ExtraStrong 当前也落档 0）
 
     struct CounterSlot {
-        float timer   = 0.0f;
-        int   counter = 0;
+        float timer   = 0.0f;  // 当前周期剩余时间（秒），<=0 表示停表
+        int   counter = 0;     // 本轮命中计数
     };
-    CounterSlot icd_counters[ELEM_DIM][GEAR_DIM];  // [直接枚举值][gear]
+    CounterSlot icd_counters[ELEM_DIM][GEAR_DIM];  // [元素枚举值][档位]
 
-    static constexpr float CYCLE_SECONDS = 2.5f;
+    static constexpr float CYCLE_SECONDS = 2.5f;   // 每轮周期（秒）
 };
 
-// ==================== ICD 组件 API（操作 ICD 数据的领域函数）====================
-// 设计说明：
-//   这两个函数只读写 ElementICDStatus 自身的数据（外加传入的触发元素/档位参数），
-//   不触碰 ElementStatus，因此可以安全地放在本组件头里作为"组件 API"。
-//   真正的每帧调度由 ElementReactionSystem（decay + hit_allowed）负责。
+// ICD 组件 API：只读写本组件自身数据，不触碰 ElementStatus（每帧调度由 ElementReactionSystem 负责）。
 
-// ① 每帧衰减：从 1..6（None=0 不用循环）
+// 函数功能：每帧递减各槽 timer，归零时清零 counter（None 槽跳过）
+// 参数：icd — 目标实体的 ICD 状态
+// 参数：dt — 帧时长（秒）
+// 返回值：无
 inline void icd_decay_tick(ElementICDStatus& icd, float dt) {
     for (int ei = 1; ei < ElementICDStatus::ELEM_DIM; ++ei) {
         for (int gi = 0; gi < ElementICDStatus::GEAR_DIM; ++gi) {
@@ -62,8 +45,11 @@ inline void icd_decay_tick(ElementICDStatus& icd, float dt) {
     }
 }
 
-// ② 命中判定
-//   - ElementType::None（ei=0）→ 直接放行（ICD 不约束无元素的攻击）
+// 函数功能：判定一次命中是否通过 ICD（None 或越界元素直接放行）
+// 参数：icd — 目标实体的 ICD 状态
+// 参数：trigger — 触发元素
+// 参数：strength — 攻击强度档
+// 返回值：放行返回 true；否则 false（该次命中不挂元素、不触发反应）
 inline bool icd_hit_allowed(ElementICDStatus& icd, ElementType trigger, ElementStrength strength) {
     int ei = static_cast<int>(trigger);
     if (ei <= 0 || ei >= ElementICDStatus::ELEM_DIM) return true;

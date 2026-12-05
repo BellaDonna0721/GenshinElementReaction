@@ -16,6 +16,10 @@
 #include <vector>
 #include <cmath>
 
+// 函数功能：结算 DamageQueue 中的全部伤害（护盾/无敌帧/扣血/飘字），并销毁本帧死亡敌人。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒），用于无敌帧递减
+// 返回值：无
 void DamageSystem::update(World& world, float dt) {
     // 取出全局伤害队列（挂在 Entity 0 单例上）
     DamageQueue* queue = world.get_component<DamageQueue>(0);
@@ -41,10 +45,8 @@ void DamageSystem::update(World& world, float dt) {
         }
     }
 
-    // ========== 敌人接触玩家：消费 HitEventQueue 产生接触伤害事件 ==========
-    // 碰撞事实由 CollisionSystem 唯一写入 HitEventQueue（EnemyTouchPlayer 类型），
-    // 这里只做伤害侧逻辑：冷却就绪 → 写 DamageQueue + 重置敌人冷却。
-    // 几何接触判定已在 CollisionSystem 完成，本系统不再重做距离检测。
+    // 敌人接触玩家：CollisionSystem 已写入 EnemyTouchPlayer 事实，这里只在冷却就绪时
+    // 写 DamageQueue 并重置敌人冷却，不再重做距离检测。
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
     Entity player = INVALID_ENTITY;
     for (auto e : world.query<Transform, Health, IdentityTag>()) {
@@ -132,15 +134,15 @@ void DamageSystem::update(World& world, float dt) {
             continue;
         }
 
-        // —— 扣血 ——
+        // 扣血
         hp->current_hp -= ev.amount;
 
-        // 玩家受击后启动 0.5s 无敌帧（在此处统一设置，避免 CollisionSystem 同帧设帧导致本事件被跳过）
+        // 玩家受击后启动 0.5s 无敌帧（统一在此设置）
         if (id && id->identity_type == Identity::Player) {
             hp->invincible_timer = 0.5f;
         }
 
-        // —— 产生伤害飘字（元素色 + 整数）——
+        // 产生伤害飘字（元素色 + 整数）
         Transform* t = world.get_component<Transform>(ev.target);
         if (num_queue && t) {
             ElementColor c = get_element_color(ev.element);
@@ -169,7 +171,7 @@ void DamageSystem::update(World& world, float dt) {
             num_queue->numbers.push_back(dn);
         }
 
-        // —— 死亡判定 ——
+        // 死亡判定
         if (hp->current_hp <= 0.0f) {
             if (id) {
                 if (id->identity_type == Identity::Enemy) {

@@ -19,8 +19,10 @@
 #include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
 
-// ========== 玩家工厂（标准配置，目前没有多种玩家变体） ==========
-
+// 函数功能：生成玩家实体（标准配置，目前没有玩家变体）
+// 参数：world — 世界
+// 参数：x/y — 生成位置
+// 返回值：玩家实体 ID
 Entity spawn_player(World& world, float x, float y) {
     Entity e = world.create_entity();
     GameState* gs = world.get_component<GameState>(0);
@@ -46,8 +48,7 @@ Entity spawn_player(World& world, float x, float y) {
     ElementICDStatus icd;
     world.add_component<ElementICDStatus>(e, icd);
 
-    // 玩家运行时战斗属性（当前生效值）：从只读配置 base 初始化出厂值。
-    // 后续 buff 直接改写这些字段；死亡重开时 reset 再从 base 写回。
+    // 玩家运行时战斗属性（当前生效值）：由只读配置 base 初始化；buff 直接改写这些字段，死亡重开时从 base 写回。
     PlayerStats ps;
     if (gs) {
         ps.current_element   = gs->base.start_element;
@@ -84,14 +85,13 @@ Entity spawn_player(World& world, float x, float y) {
     id.faction       = Faction::Player;
     world.add_component<IdentityTag>(e, id);
 
-    // 8. 血量（预留：当前没有系统对玩家造成伤害，组件就位便于未来扩展）
+    // 8. 血量
     Health hp;
     hp.max_hp     = gs ? gs->base.max_hp : 100.0f;
     hp.current_hp = hp.max_hp;
     world.add_component<Health>(e, hp);
 
-    // 9. 射击冷却（取代 InputSystem::m_fire_cooldown 违规成员变量）
-    //    duration 从 base 初始化；AttackSpeedUp 增益会累乘改小它，射击时直接 remaining=duration。
+    // 9. 射击冷却（duration 由 base 初始化，AttackSpeedUp 增益会累乘改小它；射击时 remaining 重置为 duration）
     AttackCooldown fire_cd;
     fire_cd.duration  = gs ? gs->base.attack_cooldown : 0.5f;
     fire_cd.remaining = 0.0f;  // 初始就绪
@@ -100,8 +100,11 @@ Entity spawn_player(World& world, float x, float y) {
     return e;
 }
 
-// ========== 敌人工厂（通用版：按 EnemyPreset 配置组装组件） ==========
-
+// 函数功能：按 EnemyPreset 组装并生成敌人实体（含 AI、巡逻、状态机、远程射击等可选组件）
+// 参数：world — 世界
+// 参数：x/y — 生成位置
+// 参数：preset — 敌人预设
+// 返回值：敌人实体 ID
 Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     Entity e = world.create_entity();
 
@@ -157,7 +160,7 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     // 8. AI 公共数据（参数来自预设，attack_cooldown 已抽成独立 AttackCooldown 组件）
     EnemyAI ai;
     ai.ai_type       = preset.ai_type;
-    ai.enemy_type    = static_cast<uint8_t>(preset.element);  // 临时：存元素类型用于血条显示类型名
+    ai.enemy_type    = static_cast<uint8_t>(preset.element);  // 借用 enemy_type 存元素类型，用于血条显示类型名
     ai.alert_radius   = preset.alert_radius;
     ai.attack_radius  = preset.attack_radius;
     ai.attack_power   = preset.attack_power;
@@ -166,7 +169,7 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     ai.home_y         = y;
     world.add_component<EnemyAI>(e, ai);
 
-    // 8b. 攻击冷却组件（取代 EnemyAI::attack_timer + attack_cooldown）
+    // 8b. 攻击冷却组件（配置真源在 EnemyPreset::attack_cooldown）
     AttackCooldown atk_cd;
     atk_cd.duration  = preset.attack_cooldown;  // 配置真源仍在 EnemyPreset
     atk_cd.remaining = 0.0f;  // 初始就绪，进 CollisionSystem 第一帧即可攻击
@@ -191,8 +194,7 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
         world.add_component<PathFollowAI>(e, pf);
     }
 
-    // 10b. 远程射击组件（仅 can_ranged_attack 时挂载；当前 Boss 用）
-    //      子弹元素取预设自身元素（仅作颜色与伤害数字着色，本期不给玩家挂元素）
+    // 10b. 远程射击组件（仅 can_ranged_attack 时挂载，当前 Boss 用）；子弹元素取预设自身元素
     if (preset.can_ranged_attack) {
         RangedAttack ra;
         ra.cooldown  = preset.ranged_cooldown;
@@ -210,10 +212,11 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     return e;
 }
 
-// ========== 墙体工厂（静态矩形障碍物）==========
-//  墙体是纯静态实体：无 Velocity / Health / ElementStatus / Lifetime
-//  只携带位置、矩形碰撞体、身份、渲染颜色四个组件
-
+// 函数功能：生成静态矩形墙体实体（仅位置、矩形碰撞体、身份、渲染颜色）
+// 参数：world — 世界
+// 参数：x/y — 矩形中心世界坐标
+// 参数：w/h — 矩形宽高（像素）
+// 返回值：墙体实体 ID
 Entity spawn_wall(World& world, float x, float y, float w, float h) {
     Entity e = world.create_entity();
 

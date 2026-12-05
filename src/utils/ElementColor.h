@@ -2,18 +2,13 @@
 #include "ElementType.h"
 #include <cstdint>
 
-// 六元素颜色映射
-//
-// 用户约定：
-//   1=火(Pyro)   红
-//   2=水(Hydro)  深蓝
-//   3=雷(Electro)紫
-//   4=冰(Cryo)   蓝白
-//   5=风(Anemo)   浅绿
-//   6=岩(Geo)     土黄
+// 元素颜色映射：六元素 + None 兜底灰，值为 RGB（0~255）。
 
 struct ElementColor { uint8_t r,g,b; };
 
+// 函数功能：取元素的展示颜色
+// 参数：type — 元素类型
+// 返回值：RGB 颜色；None 或未知返回灰色 (160,160,160)
 inline ElementColor get_element_color(ElementType type) {
     switch (type) {
         case ElementType::Pyro:    return {255, 60,  40 };  // 火：红色

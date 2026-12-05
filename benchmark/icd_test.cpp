@@ -1,7 +1,5 @@
-// ========================================================================
-// ICD（元素附着冷却）单元测试（修复版：6 元素 × 2 档 = 12 组独立）
-// 编译运行：g++ -std=c++17 -I../src benchmark/icd_test.cpp -o benchmark/icd_test.exe
-// ========================================================================
+// ICD（元素附着冷却）单元测试：7 元素 × 2 档 = 14 组独立计时。
+// 编译运行：g++ -std=c++20 -I../src benchmark/icd_test.cpp -o benchmark/icd_test.exe
 #include "../src/components/ElementStatus.h"
 #include <cstdio>
 

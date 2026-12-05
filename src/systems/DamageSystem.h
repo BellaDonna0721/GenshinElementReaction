@@ -1,19 +1,10 @@
 #pragma once
 #include "../systems/System.h"
 
-// =====================================================================
-//  DamageSystem —— 伤害结算系统
-//
-//  职责：
-//    1. 消费 DamageQueue 中的所有伤害事件，扣减目标 Health
-//    2. 产生伤害飘字（写入 DamageNumberQueue，元素色 + 整数）
-//    3. 收集本帧死亡的敌人，帧末统一销毁（避免遍历中删实体）
-//
-//  流水线位置：ElementReactionSystem 之后、OutputSystem 之前
-//    （Collision 写直射伤害 → ElementReaction 写反应伤害 → DamageSystem 统一结算）
-// =====================================================================
-
+// DamageSystem：流水线第 9 步（ElementReactionSystem 之后、OutputSystem 之前），统一结算
+// DamageQueue 伤害 → 扣血/护盾/无敌帧/飘字，帧末销毁死亡敌人；伤害只在此处扣减。
 class DamageSystem : public System {
 public:
+    // 结算本帧伤害并处理死亡。
     void update(World& world, float dt) override;
 };

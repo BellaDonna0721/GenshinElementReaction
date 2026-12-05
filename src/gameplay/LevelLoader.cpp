@@ -7,14 +7,23 @@ using nlohmann::json;
 
 static std::vector<LevelConfig> g_levels;
 
+// 函数功能：取当前关卡列表
+// 参数：无
+// 返回值：全局关卡列表的只读引用
 const std::vector<LevelConfig>& get_levels() {
     return g_levels;
 }
 
+// 函数功能：用解析后的关卡列表替换全局数据
+// 参数：levels — 新关卡列表
+// 返回值：无
 void set_levels(std::vector<LevelConfig> levels) {
     g_levels = std::move(levels);
 }
 
+// 函数功能：从 JSON 字符串解析关卡列表（归一化坐标换算为像素）
+// 参数：text — 关卡 JSON 文本
+// 返回值：解析出的关卡列表
 std::vector<LevelConfig> parse_levels_json(const std::string& text) {
     json root = json::parse(text);
     std::vector<LevelConfig> levels;

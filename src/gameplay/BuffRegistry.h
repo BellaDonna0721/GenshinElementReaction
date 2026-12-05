@@ -2,13 +2,8 @@
 #include "../components/singletonComponents/GameState.h"
 #include <string>
 
-// =====================================================================
-//  BuffRegistry —— 增益注册表（纯静态查表，无状态）
-//
-//  集中管理所有增益的元数据：名称、描述、数值。
-//  各系统（InputSystem/DamageSystem/MovementSystem）通过这里查询增益效果。
-//  新增增益只需在此表加一行 + BuffType 枚举加一项。
-// =====================================================================
+// BuffRegistry —— 增益注册表（纯静态查表，无状态）：集中存放增益名称/描述/数值。
+// 新增增益：BuffType 加枚举项 + BuffRegistry.cpp 的 s_table 加一行，顺序须与枚举严格一致。
 
 struct BuffInfo {
     BuffType    type;
@@ -19,10 +14,12 @@ struct BuffInfo {
 
 class BuffRegistry {
 public:
-    // 根据类型获取增益信息
+    // 函数功能：按类型查增益元数据
+    // 参数：type — 增益类型
+    // 返回值：对应增益信息的静态引用
     static const BuffInfo& get(BuffType type);
 
-    // 增益总数
+    // 增益总数（等于 BuffType::Count）
     static constexpr int count() { return static_cast<int>(BuffType::Count); }
 
 private:

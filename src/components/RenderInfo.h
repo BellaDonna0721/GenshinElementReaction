@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+// RenderInfo —— 实体的渲染外观：渲染半径 + RGBA 颜色（各分量 0~255，a=255 不透明）。
 struct RenderInfo {
     float      radius      = 20.0f;              //视觉渲染半径（像素）
     uint8_t    color_r     = 255;                //颜色 R（0~255）

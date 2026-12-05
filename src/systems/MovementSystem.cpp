@@ -7,12 +7,15 @@
 #include "../utils/GameConfig.h"
 #include <vector>
 
+// 函数功能：按 Velocity 位移所有实体，并对子弹/玩家/敌人做各自的边界处理。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void MovementSystem::update(World& world, float dt) {
     std::vector<Entity> out_of_bounds;
 
-    // 位移：方向(vx,vy 归一化) × 基础速度(speed) × 临时倍率(speed_mult) → Transform
-    // 速度完全数据驱动，不再按身份硬编码；
-    // 冻结定身已由 EnemyAISystem 在算速度前把 vx/vy 归零，此处无需再查 ElementStatus。
+    // 位移 = 方向(vx,vy) × 速度(speed) × 临时倍率(speed_mult) × dt。
+    // 冻结已由 EnemyAISystem 预先清零速度，此处不查 ElementStatus。
     for (auto e : world.query<Transform, Velocity, IdentityTag>()) {
         auto* t  = world.get_component<Transform>(e);
         auto* v  = world.get_component<Velocity>(e);

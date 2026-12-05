@@ -2,6 +2,8 @@
 #include<vector>
 #include <functional>
 
+// myUnorderedMap —— 教学用链地址法哈希表：桶数恒为 2 的幂，用位与代替取模。
+// 不保证遍历/删除顺序；erase 用桶内末尾元素填补空洞。
 template<class K, class V, class Hash = std::hash<K>>
 class myUnorderedMap{
 private:
@@ -11,6 +13,7 @@ private:
     static constexpr int DEFAULT_BUCKETS_SIZE = 8;
     static constexpr float MAX_FACTOR = 0.75f;
 
+    // 桶数翻倍并重新分布全部键值对（保持 2 的幂）
     bool reHash(){
         size_t new_size = 2*buckets.size();
         std::vector<std::vector<std::pair<K, V>>> newBuckets(new_size);
@@ -48,6 +51,7 @@ public:
     //拷贝构造
     myUnorderedMap(const myUnorderedMap& other): cur_size(other.cur_size), buckets(other.buckets){}
 
+    // 交换两个 map 的内容（供拷贝赋值复用）
     void swap(myUnorderedMap& other) noexcept {
         std::swap(buckets, other.buckets);
         std::swap(cur_size, other.cur_size);
@@ -61,6 +65,7 @@ public:
         return *this;
     }
 
+    // 查找键，返回指向键值对的指针（未找到返回 nullptr）
     const std::pair<K, V>* find(const K& key) const{
         //桶数是2的幂次 使用位运算算hash更快
         Hash hasher;
@@ -73,7 +78,7 @@ public:
     }
 
 
-    //若不存在则插入 若存在则更新值
+    // 插入或更新：键存在则覆盖值，否则插入（负载因子 > 0.75 时先扩容）
     bool insert_or_assign(const K& key, const V& value){
         auto f = find_not_const(key);
         if (f){
@@ -93,6 +98,7 @@ public:
         }
     }
 
+    // 删除键：桶内用末尾元素填补（O(桶长)，不保序）
     bool erase(const K& key) {
         Hash hasher;
         size_t bucket_index = hasher(key) & (buckets.size() - 1);

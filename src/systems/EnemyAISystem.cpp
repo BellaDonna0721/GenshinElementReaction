@@ -22,7 +22,7 @@
 
 namespace {
 
-// ===== Chase 路径跟随参数 =====
+// Chase 路径跟随参数
 constexpr float PATH_REPATH_CD   = 0.25f;  // 重算最小间隔（秒），节流避免贴墙每帧抖动
 constexpr float PATH_LOOKAHEAD   = 80.0f;  // 前瞻距离：选该距离内最远的可达航点
 constexpr float PATH_ARRIVE_R    = 18.0f;  // 航点到达半径，小于该半径时认为到达航点
@@ -35,12 +35,14 @@ constexpr float PATROL_WALL_AVOID_DIST = 120.0f;
 // 巡逻选点：候选点被 leash 拒绝时的最大重试次数（受控重试，避免重算风暴）
 constexpr int PATROL_PICK_TRIES = 8;
 
-// 函数功能：从 io_index 开始推进已到达航点，在前瞻距离内选取从当前位置可达的最远航点作为转向目标
-// 参数：pf — 路径跟随 AI 组件，内含 cell 坐标航点序列；
-//      self_x/self_y — 实体当前世界坐标；
-//      io_index — 输入为起始航点索引，输出被推进为首个未到达航点；
-//      out_x/out_y — 输出选中的转向目标世界坐标
-// 返回值：找到转向目标返回 true；路径已走完（无剩余航点）返回 false
+// 函数功能：推进已到达航点，并选取前瞻距离内可达的最远航点作为转向目标。
+// 参数：pf — 路径跟随组件（cell 坐标航点序列）
+// 参数：self_x — 自身世界坐标 X
+// 参数：self_y — 自身世界坐标 Y
+// 参数：io_index — 输入起始航点索引，输出首个未到达航点
+// 参数：out_x — 输出转向目标 X
+// 参数：out_y — 输出转向目标 Y
+// 返回值：找到目标返回 true；路径走完返回 false
 bool pick_steer_target(const PathFollowAI& pf, float self_x, float self_y,
                        int& io_index, float& out_x, float& out_y) {
     const auto& path = pf.path;
@@ -72,10 +74,17 @@ bool pick_steer_target(const PathFollowAI& pf, float self_x, float self_y,
     return true;
 }
 
-// 巡逻选点：在当前位置附近（wander_radius 圆盘）随机采样下一个目标，
-// 但候选点必须落在以 home 为圆心、leash_radius 为半径的领地内。
-// 受控重试（上限 PATROL_PICK_TRIES）：全部被领地拒绝时回退到 home，
-// 保证随机游走永不会把敌人带离出生区域（参考 Minecraft home_position_restriction）。
+// 函数功能：在当前位置附近的 wander 圆盘内随机采样巡逻点，并要求落在 home 的 leash 领地内；
+// 重试上限后回退到 home，保证随机游走不漂离出生区域。
+// 参数：self_x — 自身 X
+// 参数：self_y — 自身 Y
+// 参数：home_x — 出生点 X
+// 参数：home_y — 出生点 Y
+// 参数：wander_radius — 采样圆盘半径
+// 参数：leash_radius — 领地半径
+// 参数：out_x — 输出目标 X
+// 参数：out_y — 输出目标 Y
+// 返回值：无
 void pick_patrol_target(float self_x, float self_y, float home_x, float home_y,
                         float wander_radius, float leash_radius,
                         float& out_x, float& out_y) {
@@ -97,7 +106,7 @@ void pick_patrol_target(float self_x, float self_y, float home_x, float home_y,
     out_y = home_y;
 }
 
-// ===== Flee 逃跑参数 =====
+// Flee 逃跑参数
 constexpr float FLEE_TARGET_DIST         = 220.0f;  // 候选目标点距自身的距离（像素）
 constexpr int   FLEE_CANDIDATE_N         = 9;       // 候选方向数（主轴 + 8 个偏转，覆盖整圆）
 constexpr float FLEE_ANGLE_STEP          = std::numbers::pi_v<float> * 2.0f / static_cast<float>(FLEE_CANDIDATE_N);
@@ -105,10 +114,14 @@ constexpr float FLEE_HIDE_WEIGHT         = 1.0f;    // 断视线（玩家看不�
 constexpr float FLEE_REPATH_CD           = 1.5f;   // 逃跑重选目标的最小间隔（秒），节流 + 防抖动
 constexpr float FLEE_BLOCKED_REPATH_DLY  = 0.08f;   // 撞墙后缩短到多久重新选逃路（给滑墙留反应时间，同时限频）
 
-// 函数功能：在远离玩家的方向上整圆采样候选目标点，选出"可达且距玩家最远、优先断视线"的逃跑目标
-// 参数：self_x/self_y — 输入：自身世界坐标；player_x/player_y — 输入：玩家世界坐标；
-//       out_x/out_y — 输出：选中的逃跑目标点世界坐标
-// 返回值：找到可达候选返回 true；全部不可达返回 false（调用方回退到纯 flee + 贴墙滑动）
+// 函数功能：整圆采样逃跑候选点，选出可达、距玩家最远且优先断开视线的目标。
+// 参数：self_x — 自身 X
+// 参数：self_y — 自身 Y
+// 参数：player_x — 玩家 X
+// 参数：player_y — 玩家 Y
+// 参数：out_x — 输出目标 X
+// 参数：out_y — 输出目标 Y
+// 返回值：找到可达候选返回 true；全部不可达返回 false
 bool pick_flee_target(float self_x, float self_y, float player_x, float player_y,
                       float& out_x, float& out_y) {
     float dx = self_x - player_x;
@@ -137,14 +150,18 @@ bool pick_flee_target(float self_x, float self_y, float player_x, float player_y
     return found;
 }
 
-// 函数功能：沿 PathFollowAI 当前路径前瞻选点 + 贴墙滑动 + 平滑转向，最终写入单位速度方向（Chase/Flee 共用）
-// 参数：dt — 输入：帧时间；t — 输入：自身 Transform；v — 输出：速度（写入单位方向）；
-//       pf — 输入/输出：路径跟随组件；fallback_x/fallback_y — 输入：路径为空/走完时的兜底单位方向；
-//       oc — 输入/输出：撞墙反馈（消费 block_push 后清零，blocked 标志由外层帧末消费）
+// 函数功能：沿当前路径前瞻选点 + 贴墙滑动 + 平滑转向，写入单位速度方向（Chase/Flee 共用）。
+// 参数：dt — 帧时间
+// 参数：t — 自身 Transform
+// 参数：v — 输出速度（单位方向）
+// 参数：pf — 路径跟随组件（航向状态会被更新）
+// 参数：fallback_x — 路径为空/走完时的兜底方向 X
+// 参数：fallback_y — 路径为空/走完时的兜底方向 Y
+// 参数：oc — 撞墙反馈（消费后清零 block_push）
 // 返回值：无
 void follow_path_smooth(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
                         float fallback_x, float fallback_y, ObstacleContact* oc) {
-    // === 选目标方向 ===
+    // 选目标方向
     float tx, ty;
     float desired_x, desired_y;
     if (pick_steer_target(*pf, t->x, t->y, pf->path_index, tx, ty)) {
@@ -157,7 +174,7 @@ void follow_path_smooth(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
         desired_y = fallback_y;
     }
 
-    // === 贴墙轻量滑动 ===
+    // 贴墙轻量滑动
     if (oc->blocked) {
         float plen = std::sqrt(oc->block_push_x * oc->block_push_x +
                                oc->block_push_y * oc->block_push_y);
@@ -171,7 +188,7 @@ void follow_path_smooth(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
     float dl = std::sqrt(desired_x * desired_x + desired_y * desired_y);
     if (dl > 0.001f) { desired_x /= dl; desired_y /= dl; }
 
-    // === 平滑航向（帧率无关指数插值）→ 写速度 ===
+    // 平滑航向（帧率无关指数插值）→ 写速度
     float blend = 1.0f - std::exp(-PATH_TURN_RATE * dt);
     pf->heading_x = pf->heading_x * (1.0f - blend) + desired_x * blend;
     pf->heading_y = pf->heading_y * (1.0f - blend) + desired_y * blend;
@@ -189,9 +206,10 @@ void follow_path_smooth(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
 
 }  // namespace
 
-// =====================================================================
-//  入口：查找玩家，分派到各行为 update 函数
-// =====================================================================
+// 函数功能：查找玩家并分派到随机巡逻 / 状态机两条 AI 流程。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void EnemyAISystem::update(World& world, float dt) {
     Entity player = INVALID_ENTITY;
 
@@ -208,12 +226,10 @@ void EnemyAISystem::update(World& world, float dt) {
     update_state_machine(world, dt, player);
 }
 
-// =====================================================================
-//  随机巡逻行为：在出生点附近随机漫游，不主动追击玩家
-//  实体需携带 EnemyAI + PatrolAI 且 ai_type == RandomPatrol。
-//  Boss 也挂 PatrolAI（状态机 Patrol 态消费），但其巡逻由
-//  update_state_machine 分派，这里按 ai_type 排除，避免双重驱动。
-// =====================================================================
+// 函数功能：驱动普通小怪的随机巡逻；按 ai_type 排除 Boss，避免与状态机双重驱动。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 返回值：无
 void EnemyAISystem::update_patrol(World& world, float dt) {
     for (auto e : world.query<Transform, Velocity, EnemyAI, PatrolAI>()) {
         auto* ai  = world.get_component<EnemyAI>(e);
@@ -239,18 +255,11 @@ void EnemyAISystem::update_patrol(World& world, float dt) {
     }
 }
 
-// =====================================================================
-//  状态机行为：Patrol（巡逻）→ Chase（追击）→ Flee（逃跑）
-//  筛选条件只写 StateMachineAI：SpawnPreset 保证挂 StateMachineAI 的实体
-//  必同时挂 PatrolAI + PathFollowAI（Boss 专用），故两者不重复写入查询。
-//
-//  两阶段结构：
-//    阶段1 decide_state_transition —— 集中决定状态转换（含 entry 动作），只改 state
-//    阶段2 update_xxx_behavior     —— 各状态只算速度，不再改 state
-//
-//  与 PathFinder 配合：Chase 态沿 A* 最短路径追玩家，遇墙自动绕路
-//  撞墙（blocked）或玩家换 cell 或冷却归零 → 触发重算路径
-// =====================================================================
+// 函数功能：Boss 状态机主循环：先决定状态转换，再按状态执行行为并算速度。
+// 参数：world — ECS 世界
+// 参数：dt — 帧时间（秒）
+// 参数：player — 玩家实体（可能为 INVALID_ENTITY）
+// 返回值：无
 void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) {
     Transform* pt = (player != INVALID_ENTITY) ? world.get_component<Transform>(player) : nullptr;
 
@@ -275,10 +284,9 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
             continue;
         }
 
-        // 注意：攻击冷却递减已由 AttackCooldownSystem 统一完成，
-        // 本系统不再处理 attack_timer（AttackCooldown 组件在 EnemyAI 之外独立递减）。
+        // 攻击冷却由 AttackCooldownSystem 统一递减，本系统不处理。
 
-        // === 玩家相对距离 ===
+        // 玩家相对距离
         float dx = 0, dy = 0, dist = 0, dir_x = 0, dir_y = 0;
         if (pt) {
             dx = pt->x - t->x;
@@ -293,7 +301,7 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
         decide_state_transition(sm, ai, pc, pf, hp, pt, dist, dir_x, dir_y);
 
         // 阶段2：按当前状态执行行为（只算速度，不再改 state）
-        // 每帧先重置临时倍率为 1.0，Flee 态再覆盖为 1.2，切走即自动恢复（无需各退出点写恢复）
+        // 每帧先重置临时倍率为 1.0，Flee 态再覆盖为 1.5，切走即自动恢复（无需各退出点写恢复）
         v->speed_mult = 1.0f;
         switch (sm->state) {
             case AIState::Patrol:
@@ -320,20 +328,18 @@ void EnemyAISystem::update_state_machine(World& world, float dt, Entity player) 
     }
 }
 
-// =====================================================================
-// 集中决定状态转换（含 entry 动作）
-//
-//  判断顺序与原代码一致（保证行为等价）：
-//    1. 无玩家       → Chase/Flee 回 Patrol
-//    2. 血量低于阈值 → 任意态转 Flee（在有玩家前提下）
-//    3. 各状态自身退出条件（此时玩家一定存在）：
-//         · Patrol：dist < alert_radius        → Chase
-//         · Chase ：dist > alert_radius * 1.5  → Patrol
-//         · Flee  ：dist > alert_radius * 2.0  → Patrol
-//
-//  本函数只改 sm->state 与 entry 字段，不碰 Velocity（速度由行为阶段统一写入，
-//  避免一帧被写两次）。
-// =====================================================================
+// 函数功能：集中决定状态转换（含 entry 动作），只改 state/寻路残留，不碰 Velocity。
+// 判断顺序：无玩家 → 回 Patrol；血量低于阈值 → Flee；否则按各状态退出条件转换。
+// 参数：sm — 状态机组件
+// 参数：ai — 敌人属性（警戒半径）
+// 参数：pc — 巡逻组件
+// 参数：pf — 路径跟随组件
+// 参数：hp — 血量
+// 参数：pt — 玩家 Transform（可为 nullptr）
+// 参数：dist — 到玩家距离
+// 参数：dir_x — 指向玩家的单位方向 X
+// 参数：dir_y — 指向玩家的单位方向 Y
+// 返回值：无
 void EnemyAISystem::decide_state_transition(StateMachineAI* sm, const EnemyAI* ai, PatrolAI* pc,
                                             PathFollowAI* pf, const Health* hp, const Transform* pt,
                                             float dist, float dir_x, float dir_y) {
@@ -398,14 +404,17 @@ void EnemyAISystem::decide_state_transition(StateMachineAI* sm, const EnemyAI* a
     }
 }
 
-// =====================================================================
-//  阶段1 巡逻核心（Boss Patrol 态与小怪随机巡逻共用）
-//  只算速度，不改 state（发现玩家的转换在 decide_state_transition 处理）
-//  数据统一在 PatrolAI 组件；撞墙避让沿推开方向反向选点，远离墙再随机
-// =====================================================================
+// 函数功能：巡逻核心（Boss Patrol 态与小怪共用）：撞墙避让 + 受 leash 约束的随机选点，只算速度。
+// 参数：dt — 帧时间
+// 参数：t — 自身 Transform
+// 参数：v — 输出速度
+// 参数：ai — 敌人属性（home 坐标）
+// 参数：pc — 巡逻组件（目标点/计时）
+// 参数：oc — 撞墙反馈
+// 返回值：无
 void EnemyAISystem::update_patrol_behavior(float dt, Transform* t, Velocity* v, EnemyAI* ai,
                                            PatrolAI* pc, ObstacleContact* oc) {
-    // === 撞墙避让 ===
+    // 撞墙避让
     if (oc->blocked) {
         float plen = std::sqrt(oc->block_push_x * oc->block_push_x +
                                oc->block_push_y * oc->block_push_y);
@@ -455,16 +464,21 @@ void EnemyAISystem::update_patrol_behavior(float dt, Transform* t, Velocity* v, 
     }
 }
 
-// =====================================================================
-//  阶段2 · Chase 行为：A* 寻路追击 + 平滑转向
-//  只算速度，不改 state（无玩家 / 逃出警戒区的转换已在 decide_state_transition 处理）
-//  调用前提：玩家一定存在（pt 非空）
-// =====================================================================
+// 函数功能：追击行为：节流重算 A* 路径并沿路径平滑移动，只算速度（pt 保证非空）。
+// 参数：dt — 帧时间
+// 参数：t — 自身 Transform
+// 参数：v — 输出速度
+// 参数：pf — 路径跟随组件（路径/重算计时）
+// 参数：pt — 玩家 Transform
+// 参数：dir_x — 指向玩家的单位方向 X
+// 参数：dir_y — 指向玩家的单位方向 Y
+// 参数：oc — 撞墙反馈
+// 返回值：无
 void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
                                           PathFollowAI* pf, const Transform* pt,
                                           float dir_x, float dir_y,
                                           ObstacleContact* oc) {
-    // === A* 路径重算（节流到就定期重算，保证终点跟随玩家最新位置）===
+    // A* 路径重算（节流，保证终点跟随玩家最新位置）
     pf->repath_timer -= dt;
     if (pf->repath_timer <= 0.0f) {
         pf->repath_timer   = PATH_REPATH_CD;
@@ -478,19 +492,21 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
     follow_path_smooth(dt, t, v, pf, dir_x, dir_y, oc);
 }
 
-// =====================================================================
-//  阶段3 · Flee 行为：选远离玩家的可达目标点 → A* 寻路 → 沿路径平滑逃跑
-//  只算速度，不改 state（无玩家 / 跑远回 Patrol 的转换已在 decide_state_transition 处理）
-//  与 Chase 共用 follow_path_smooth（前瞻选点 + 贴墙滑动 + 平滑航向），解决"生硬甩头"和"持续撞墙"：
-//    · heading 不清零 → 转向平滑过渡
-//    · pick_flee_target 整圆采样 + 可达校验 → 逃路天生绕墙，不再径向顶墙
-//    · 撞墙缩短重选冷却 + 贴墙滑动兜底 → 墙角不再死锁
-//  1.2 倍速由调用方写入 v->speed_mult
-// =====================================================================
+// 函数功能：逃跑行为：选远离玩家的可达目标点 → A* 寻路 → 沿路径平滑逃跑，只算速度。
+// 与 Chase 共用 follow_path_smooth；1.5 倍速由调用方写入 v->speed_mult。
+// 参数：dt — 帧时间
+// 参数：t — 自身 Transform
+// 参数：v — 输出速度
+// 参数：pf — 路径跟随组件（路径/重航向）
+// 参数：pt — 玩家 Transform
+// 参数：dir_x — 指向玩家的单位方向 X
+// 参数：dir_y — 指向玩家的单位方向 Y
+// 参数：oc — 撞墙反馈
+// 返回值：无
 void EnemyAISystem::update_flee_behavior(float dt, Transform* t, Velocity* v,
                                          PathFollowAI* pf, const Transform* pt,
                                          float dir_x, float dir_y, ObstacleContact* oc) {
-    // === 重选/重算触发：冷却到期、撞墙（逃路不通）、或路径已空（刚进入/刚走完）===
+    // 重选/重算触发：冷却到期、撞墙（逃路不通）或路径已空。
     pf->repath_timer -= dt;
     if (oc->blocked && pf->repath_timer > FLEE_BLOCKED_REPATH_DLY) {
         pf->repath_timer = FLEE_BLOCKED_REPATH_DLY;  // 撞墙后尽快重选，但限频避免每帧 A*
@@ -511,11 +527,17 @@ void EnemyAISystem::update_flee_behavior(float dt, Transform* t, Velocity* v,
     follow_path_smooth(dt, t, v, pf, -dir_x, -dir_y, oc);
 }
 
-// =====================================================================
-//  远程射击（Chase 态）：递减冷却，就绪且玩家在射程内则朝玩家发射一颗子弹。
-//  仅本函数消费 RangedAttack，冻结时调用方已 continue 跳过，故不会射击。
-//  子弹走公共工厂 spawn_projectile（敌方阵营），命中链路由 Collision/Damage/Output 复用。
-// =====================================================================
+// 函数功能：Chase 态远程射击：递减冷却，就绪且玩家在射程内则发射一颗敌方子弹。
+// 参数：world — ECS 世界
+// 参数：self — 射击者实体
+// 参数：ra — 远程攻击组件
+// 参数：t — 自身 Transform
+// 参数：pt — 玩家 Transform
+// 参数：dist — 到玩家距离
+// 参数：dir_x — 指向玩家的单位方向 X
+// 参数：dir_y — 指向玩家的单位方向 Y
+// 参数：dt — 帧时间
+// 返回值：无
 void EnemyAISystem::try_ranged_attack(World& world, Entity self, RangedAttack* ra,
                                       const Transform* t, const Transform* pt,
                                       float dist, float dir_x, float dir_y, float dt) {

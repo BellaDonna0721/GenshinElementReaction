@@ -18,8 +18,8 @@ struct InputState {
 
 extern InputState g_input;  //全局输入实例（wasm_api.cpp 写，InputSystem 读）
 
-// 输入系统：第 2 步流水线（AttackCooldownSystem 之后，冷却已被递减）
-//   读 g_input → 写玩家 Velocity/FacingDirection → 查玩家 AttackCooldown → fire() 生成子弹
+// InputSystem：流水线第 2 步（AttackCooldownSystem 之后），读 g_input → 写玩家
+// Velocity/FacingDirection → 查冷却 → fire() 生成子弹。
 class InputSystem : public System {
 public:
     void update(World& world, float dt) override;
@@ -37,11 +37,7 @@ private:
         ElementType::Geo,     // 6 岩
     };
 
-    // 发射一颗子弹：从 BulletPool 拿实体 → 装配 7 个组件
-    //   elem     = 子弹携带的元素（决定 ElementPayload + 子弹颜色）
-    //   strength = 元素强度档（Weak / Medium / Strong），默认 Weak 保持左键兼容
-    //   gs       = 全局游戏状态（读 base.bullet_base_damage），可为 nullptr
-    //   ps       = 玩家运行时属性（读 atk_dmg_mult 伤害倍率），可为 nullptr
+    // 从 BulletPool 取实体装配子弹并发射；gs/ps 可为 nullptr（用默认伤害/倍率）。
     void fire(World& world, float from_x, float from_y, float dir_x, float dir_y,
               ElementType elem, ElementStrength strength = ElementStrength::Weak,
               struct GameState* gs = nullptr, const struct PlayerStats* ps = nullptr);

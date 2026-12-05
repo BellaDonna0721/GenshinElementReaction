@@ -1,3 +1,4 @@
+// 哈希表基准：对比 std::unordered_map 与 myUnorderedMap 的插入/查询性能。
 #include <chrono>
 #include <cstdio>
 #include <random>
