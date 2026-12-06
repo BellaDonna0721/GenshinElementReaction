@@ -230,6 +230,7 @@ function readRenderCommands(): import('./types.js').RenderCommand[] {
       facing_dx:      f32[(base + 24)   / 4],
       facing_dy:      f32[(base + 28)   / 4],
       element_type:   heap[base + 32],
+      entity_id:      heap[base + 34] | (heap[base + 35] << 8),
     });
   }
   return result;
@@ -322,8 +323,8 @@ function readWalls(): WallRenderInfo[] {
   return result;
 }
 
-// 命中特效通道 16 字节 stride（布局见 types.ts HitFx）
-const HIT_FX_STRIDE = 16;
+// 命中特效通道 28 字节 stride（布局见 types.ts HitFx）
+const HIT_FX_STRIDE = 28;
 // 函数功能：读取本帧全部命中特效事件
 // 参数：无
 // 返回值：特效数组，无数据时为空数组
@@ -346,6 +347,9 @@ function readHitFx(): HitFx[] {
       b:        heap[base + 10],
       hit_type: heap[base + 11],
       scale:    f32[(base + 12) / 4],
+      dir_x:    f32[(base + 16) / 4],
+      dir_y:    f32[(base + 20) / 4],
+      element:  heap[base + 24],
     });
   }
   return result;
@@ -538,6 +542,8 @@ function gameLoop(timestamp: number): void {
 // 返回值：无
 function showScreen(scene: Scene): void {
   currentScene = scene;
+  // 像素史莱姆试装仅在训练模式开启，关卡模式仍用原贴图
+  if (renderer) renderer.setPixelEnemyMode(scene === 'training');
   document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
   if (scene === 'menu')      document.getElementById('menuScreen')?.classList.add('active');
   if (scene === 'help')      document.getElementById('helpScreen')?.classList.add('active');

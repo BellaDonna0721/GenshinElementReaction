@@ -189,7 +189,7 @@ GenshinElementReaction/
     ├── index.html / main.ts / render.ts / types.ts
     ├── editor.html / editor.ts        # 可视化关卡编辑器
     ├── levels/                        # 关卡 JSON
-    └── assets/                        # 敌人/玩家贴图
+    └── assets/                        # 敌人/玩家贴图 + fx/（pixelfx 命中特效精灵图）
 ```
 
 ## 设计约定
@@ -217,3 +217,5 @@ GenshinElementReaction/
 ## License
 
 学习项目，MIT。
+
+命中/撞击/闪电特效精灵图来自 [pixelfx](https://pixelfx.io/)（MIT，可商用），位于 `web/assets/fx/`，许可证见 `web/assets/fx/LICENSE-pixelfx.txt`。

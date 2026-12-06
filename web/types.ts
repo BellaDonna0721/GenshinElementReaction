@@ -34,7 +34,8 @@ export enum EntityType {
 //   [24,28)  facing_dx            (f32, 玩家朝向X / 子弹速度方向X)
 //   [28,32)  facing_dy            (f32, 玩家朝向Y / 子弹速度方向Y)
 //   [32]     element_type         (u8, 敌人本体元素类型, 非敌人填 0)
-//   [33,36)  _pad                 (u8 × 3, 显式补齐)
+//   [33]     _pad                 (u8, 对齐填充)
+//   [34,36)  entity_id            (u16, 实体 ID 低 16 位，供客户端追踪特效归属)
 export interface RenderCommand {
   x: number;
   y: number;
@@ -54,6 +55,7 @@ export interface RenderCommand {
   facing_dx: number;
   facing_dy: number;
   element_type: number;    // 敌人本体元素类型（ElementType enum）
+  entity_id: number;       // 实体 ID 低 16 位（追踪附着特效归属）
 }
 
 export interface InputState {
@@ -170,7 +172,7 @@ export interface WallRenderInfo {
   a: number;
 }
 
-// 命中特效数据：独立通道，与 C++ HitFx 对齐（16 字节 stride）
+// 命中特效数据：独立通道，与 C++ HitFx 对齐（28 字节 stride）
 //   [0,4)   x          (f32)  命中点 X
 //   [4,8)   y          (f32)  命中点 Y
 //   [8]     r          (u8)
@@ -178,6 +180,10 @@ export interface WallRenderInfo {
 //   [10]    b          (u8)
 //   [11]    hit_type   (u8)   0=命中敌人  1=命中墙体
 //   [12,16) scale      (f32)  尺寸系数（敌人按半径自适应）
+//   [16,20) dir_x      (f32)  子弹飞行方向 X（单位向量）
+//   [20,24) dir_y      (f32)  子弹飞行方向 Y（单位向量）
+//   [24]    element    (u8)   子弹元素类型（ElementType）
+//   [25,28) _pad       (u8 × 3, 显式补齐)
 export interface HitFx {
   x: number;
   y: number;
@@ -186,4 +192,7 @@ export interface HitFx {
   b: number;
   hit_type: number;
   scale: number;
+  dir_x: number;
+  dir_y: number;
+  element: number;
 }

@@ -21,7 +21,8 @@ struct RenderCommand {
     float   facing_dx;      //[24,28)  玩家朝向X / 子弹速度方向X
     float   facing_dy;      //[28,32)  玩家朝向Y / 子弹速度方向Y
     uint8_t element_type;   //[32]     敌人本体元素类型（ElementType 值，非敌人填 0）
-    uint8_t _pad[3];        //[33,36)  显式补齐到 36 字节（保持 sizeof 确定，不依赖编译器隐式 padding）
+    uint8_t _pad;           //[33]     对齐填充（保证 entity_id 2 字节对齐）
+    uint16_t entity_id;     //[34,36)  实体 ID 低 16 位（供客户端追踪附着特效归属）
 };
 static_assert(sizeof(RenderCommand) == 36, "RenderCommand 必须保持 36 字节");
 
@@ -49,7 +50,7 @@ struct WallRenderInfo {
 
 extern std::vector<WallRenderInfo> g_walls;
 
-// 命中特效通道（16 字节）：x/y/scale 为 f32，r/g/b/hit_type 各一字节（hit_type 0=实体 1=墙）；
+// 命中特效通道（28 字节）：x/y/scale/dir_x/dir_y 为 f32，r/g/b/hit_type/element 各一字节（hit_type 0=实体 1=墙）；
 // 由 OutputSystem 写 HitFxQueue，wasm_api 直接读取，结构体见 HitFxQueue.h。
 
 // OutputSystem：流水线最后一步，把本帧实体打包成渲染/血条/墙体通道，

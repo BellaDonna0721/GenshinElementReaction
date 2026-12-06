@@ -12,6 +12,98 @@ const PATH_CELL_SIZE = 25;
 const PATH_GRID_W = 40;
 const PATH_GRID_H = 28;
 
+// ReactionType::ElectroCharged 的整数值（与 C++ 枚举一致），用于触发感电闪电特效
+const REACTION_ELECTRO_CHARGED = 6;
+
+// 像素史莱姆原图基色色相（绿色）
+const SLIME_BASE_HUE = 130;
+// 像素史莱姆本体在帧内的竖直中心（帧内坐标，用于把身体对齐到实体中心）
+const SLIME_BODY_CENTER_Y = 58;
+// 冰冻定格的帧号（0 = 落地静立姿势，可改成其他落地帧调整冻结观感）
+const SLIME_FROZEN_FRAME = 0;
+// 元素 → 目标色相，通过 hue-rotate 给像素史莱姆染色
+const SLIME_TARGET_HUE: Record<number, number> = {
+  [ElementType.Pyro]:    25,
+  [ElementType.Hydro]:   200,
+  [ElementType.Electro]: 275,
+  [ElementType.Cryo]:    190,
+  [ElementType.Anemo]:   160,
+  [ElementType.Geo]:     45,
+};
+
+// 函数功能：生成像素史莱姆的元素染色滤镜（冰元素额外提亮降饱和，贴近淡蓝观感）
+// 参数：elementType — 敌人本体元素类型
+// 返回值：Canvas 2D filter 字符串
+function slimeTintFilter(elementType: number): string {
+  const deg = (SLIME_TARGET_HUE[elementType] ?? SLIME_BASE_HUE) - SLIME_BASE_HUE;
+  if (elementType === ElementType.Cryo) {
+    return `hue-rotate(${deg}deg) saturate(0.75) brightness(1.2)`;
+  }
+  return `hue-rotate(${deg}deg) saturate(1.1)`;
+}
+// ReactionType::Frozen 的整数值（与 C++ 枚举一致），用于触发冻结霜爆特效
+const REACTION_FROZEN = 7;
+
+// pixelfx 精灵特效的原始主色偏黄橙，以该色相为基准向元素色相旋转
+const FX_BASE_HUE = 35;
+
+// 单个元素的特效色调参数
+interface FxTint {
+  // 目标色相角（0~360°）：决定特效呈现什么颜色
+  // 参考：0=红、52=金黄、150=青绿、185=冰青、222=蓝、275=紫
+  hue: number;
+  // 饱和度倍率（1=原样）：越大颜色越纯越浓艳，越小越灰白，接近 1 以下会失去元素辨识度
+  saturate: number;
+  // 亮度倍率（1=原样）：越大越亮越泛白（冰晶感），越小越暗越厚重（深色元素）
+  brightness: number;
+}
+
+// 逐元素特效色调：实际滤镜角度 = hue - FX_BASE_HUE（原始精灵偏黄橙）
+// 火/岩靠色相 + 亮度差区分；水/冰靠色相 + 饱和度/亮度差区分
+const FX_TINTS: Record<number, FxTint> = {
+  [ElementType.Pyro]:    { hue: 0,   saturate: 1.55, brightness: 0.95 },  // 火：纯红 + 高饱和 + 略压暗
+  [ElementType.Geo]:     { hue: 52,  saturate: 1.45, brightness: 1.10 },  // 岩：金黄 + 提亮，与火拉开明度差
+  [ElementType.Hydro]:   { hue: 222, saturate: 1.60, brightness: 0.90 },  // 水：深蓝 + 最高饱和 + 压暗
+  [ElementType.Cryo]:    { hue: 195, saturate: 0.45, brightness: 1.55 },  // 冰：接近白色 + 极低饱和 + 大幅提亮，只留一点冰蓝
+  [ElementType.Anemo]:   { hue: 150, saturate: 1.35, brightness: 1.08 },  // 风：青绿 + 略提亮，和冰的蓝色分开
+  [ElementType.Electro]: { hue: 275, saturate: 1.50, brightness: 1.00 },  // 雷：紫
+};
+
+// 未知元素时的兜底色调
+const FX_DEFAULT_TINT: FxTint = { hue: FX_BASE_HUE, saturate: 1.20, brightness: 1.00 };
+
+// pixelfx 精灵特效元数据（来自 assets/fx/*.json 的 meta.pixelfx）
+interface FxSheetMeta {
+  frameW: number;
+  frameH: number;
+  frames: number;
+  columns: number;
+  pivotX: number;
+  pivotY: number;
+  fps: number;
+}
+
+// pixelfx 精灵图资源：图片 + 帧元数据（JSON 未返回前 meta 为 null）
+interface FxSheet {
+  img: HTMLImageElement;
+  loaded: boolean;
+  meta: FxSheetMeta | null;
+}
+
+// 单条精灵特效实例：记录锚点/朝向/缩放/色调滤镜/起播帧/已播放时长/归属实体
+interface SpriteFx {
+  sheet: FxSheet;
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  filter: string;
+  t: number;
+  startFrame: number;
+  endFrame: number;
+  ownerId: number;   // 归属实体 ID（0=独立特效，随场景保留；非 0=附着特效，实体消失即停止）
+}
+
 // Canvas 渲染器：持有 2D 上下文与各动画缓存，按层顺序绘制一帧
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
@@ -36,6 +128,16 @@ export class Renderer {
 
   // 子弹拖尾点池（跨帧渐隐，形成流体状拖尾）
   private bulletTrailDots: Array<{ x: number; y: number; r: number; g: number; b: number; t: number; maxT: number; size: number }> = [];
+
+  // 像素精灵特效表（pixelfx PNG + JSON 帧数据），按特效键名索引
+  private fxSheets: Record<string, FxSheet> = {};
+  // 活跃的精灵特效实例（客户端按 fps 推进帧并回收）
+  private spriteFxs: SpriteFx[] = [];
+
+  // 像素史莱姆试装开关（仅训练模式开启，用于评估像素风替换效果）
+  private pixelEnemyMode = false;
+  // 循环动画时钟（秒），驱动像素史莱姆帧推进
+  private animClock = 0;
 
   // UI：左侧元素面板高亮的当前选中元素（默认 Pyro，和初始 spawn_player 一致）
   private currentElem: ElementType = ElementType.Pyro;
@@ -84,6 +186,21 @@ export class Renderer {
     this.playerSprite = new Image();
     this.playerSprite.onload = () => { this.playerSpriteLoaded = true; };
     this.playerSprite.src = 'assets/paimon.png';
+
+    // 预加载像素风命中特效（pixelfx，MIT）：精灵图 + Aseprite 帧数据
+    this.loadFxSheet('bullet-impact', 'assets/fx/bullet-impact');
+    this.loadFxSheet('hit-spark',     'assets/fx/hit-spark');
+    this.loadFxSheet('zap-hit',       'assets/fx/zap-hit');
+    this.loadFxSheet('frost-nova',    'assets/fx/frost-nova');
+    // 像素史莱姆（训练模式试装用）
+    this.loadFxSheet('slime',         'assets/fx/slime');
+  }
+
+  // 函数功能：开关像素史莱姆试装（true 时敌人身体改画像素史莱姆循环动画）
+  // 参数：enabled — 是否启用
+  // 返回值：无
+  setPixelEnemyMode(enabled: boolean): void {
+    this.pixelEnemyMode = enabled;
   }
 
   // 函数功能：绘制一帧：背景/网格/墙体→实体分层→血条→特效→飘字→HUD→调试层
@@ -101,6 +218,7 @@ export class Renderer {
        bossPath?: Array<{ x: number; y: number }>,
        costmap?: Float32Array | null): void {
     const ctx = this.ctx;
+    this.animClock += dt;  // 循环动画时钟（像素史莱姆帧推进）
 
     // 背景
     ctx.fillStyle = '#1a1a2e';
@@ -152,6 +270,9 @@ export class Renderer {
 
     // 命中特效（闪光+扩散光环+迸溅粒子，在血条之上、伤害飘字之下）
     this.drawHitFx(ctx, hitFx, dt);
+
+    // 像素精灵命中特效（叠在程序化特效之上、飘字之下）
+    this.drawSpriteFx(ctx, dt, enemies);
 
     // 伤害飘字（最顶层）
     this.drawDamageNumbers(ctx, damageNumbers, dt);
@@ -374,7 +495,7 @@ export class Renderer {
     ctx.globalAlpha = 1.0;
   }
 
-  // 函数功能：生成并绘制命中特效三层动画（闪光 + 扩散光环 + 迸溅粒子）
+  // 函数功能：生成并绘制命中特效（像素精灵优先，资源缺失时回退到闪光 + 扩散光环 + 迸溅粒子）
   // 参数：ctx — 画布上下文
   // 参数：newFx — 本帧新增命中事件
   // 参数：dt — 帧间隔（秒）
@@ -382,18 +503,25 @@ export class Renderer {
   private drawHitFx(ctx: CanvasRenderingContext2D, newFx: HitFx[], dt: number): void {
     const dtFrame = dt;
 
-    // 1) 从本帧新命中数据生成三层特效对象
+    // 1) 从本帧新命中数据生成特效对象
     for (const fx of newFx) {
       const { x, y, r, g, b, hit_type, scale } = fx;
 
-      // 闪光：径向渐变快速放大淡出（0.2s）
+      // 闪光：保留元素色作为打击确认（0.2s），精灵资源未就绪时也负责兜底观感
       this.hitFlashes.push({ x, y, r, g, b, t: 0.20, maxT: 0.20, scale });
 
-      // 扩散光环：圆环从中心向外扩散（0.35s）
+      // 像素精灵：命中敌人用子弹冲击（按弹道方向旋转），撞墙用火花，色相跟随子弹元素
+      const spriteOk = hit_type === 0
+        ? this.spawnSpriteFx('bullet-impact', x, y, Math.atan2(fx.dir_y, fx.dir_x), scale * 0.62, fx.element, 30)
+        : this.spawnSpriteFx('hit-spark', x, y, 0, scale * 0.60, fx.element);
+
+      // 精灵可用时不叠加旧的光环与粒子，避免双重特效
+      if (spriteOk) continue;
+
+      // 回退：扩散光环（0.35s）
       this.hitRings.push({ x, y, r, g, b, t: 0.35, maxT: 0.35, scale });
 
-      // 迸溅粒子：8~12 颗向四周发散（0.4s）
-      // 命中敌人时粒子多一些，撞墙时少一些
+      // 回退：迸溅粒子（0.4s），命中敌人多、撞墙少
       const count = hit_type === 0 ? 10 : 7;
       for (let i = 0; i < count; i++) {
         const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.6;
@@ -468,6 +596,141 @@ export class Renderer {
       ctx.fill();
     }
 
+    ctx.restore();
+  }
+
+  // 函数功能：绘制像素史莱姆循环动画（按元素染色、底部锚定、身体中心对齐实体中心，冰冻时定格）
+  // 参数：ctx — 画布上下文
+  // 参数：x — 实体中心 X
+  // 参数：y — 实体中心 Y
+  // 参数：radius — 实体碰撞半径
+  // 参数：elementType — 敌人本体元素类型（决定染色）
+  // 参数：frozen — 是否处于冻结状态（true 时暂停动画、定格在落地帧）
+  // 返回值：true 已绘制，false 资源未就绪
+  private drawPixelSlime(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, elementType: number, frozen: boolean): boolean {
+    const sheet = this.fxSheets['slime'];
+    if (!sheet || !sheet.loaded || !sheet.meta) return false;
+    const meta = sheet.meta;
+
+    const scale = (radius / 20) * 0.70;                       // 体型自适应缩放
+    // 冰冻时定格在落地帧，表现为被冻住的姿态；否则按动画时钟循环
+    const frame = frozen
+      ? Math.min(SLIME_FROZEN_FRAME, meta.frames - 1)
+      : Math.floor(this.animClock * meta.fps) % meta.frames;
+    const sx = (frame % meta.columns) * meta.frameW;
+    const sy = Math.floor(frame / meta.columns) * meta.frameH;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;                        // 像素图保持硬边
+    ctx.filter = slimeTintFilter(elementType);
+    ctx.drawImage(
+      sheet.img,
+      sx, sy, meta.frameW, meta.frameH,
+      x - meta.pivotX * scale, y - SLIME_BODY_CENTER_Y * scale,
+      meta.frameW * scale, meta.frameH * scale,
+    );
+    ctx.restore();
+    return true;
+  }
+
+  // 函数功能：加载 pixelfx 精灵图与 Aseprite 帧数据（失败时保持未就绪，特效自动回退）
+  // 参数：name — 特效键名
+  // 参数：url — 不带扩展名的资源路径（同目录下有 .png 与 .json）
+  // 返回值：无
+  private loadFxSheet(name: string, url: string): void {
+    const sheet: FxSheet = { img: new Image(), loaded: false, meta: null };
+    this.fxSheets[name] = sheet;
+    sheet.img.onload = () => { sheet.loaded = true; };
+    sheet.img.src = `${url}.png`;
+
+    fetch(`${url}.json`)
+      .then(res => res.json())
+      .then((data: any) => {
+        const pf = data?.meta?.pixelfx;
+        if (!pf || !Array.isArray(pf.frameSize) || !Array.isArray(pf.pivot)) return;
+        sheet.meta = {
+          frameW: pf.frameSize[0],
+          frameH: pf.frameSize[1],
+          frames: pf.frames,
+          columns: pf.columns,
+          pivotX: pf.pivot[0],
+          pivotY: pf.pivot[1],
+          fps: pf.fps,
+        };
+      })
+      .catch(() => { /* 资源缺失时静默回退到程序化特效 */ });
+  }
+
+  // 函数功能：生成一条精灵特效实例（资源未就绪时不生成）
+  // 参数：name — 特效键名
+  // 参数：x — 锚点世界坐标 X
+  // 参数：y — 锚点世界坐标 Y
+  // 参数：angle — 旋转弧度（0 为精灵原始朝向）
+  // 参数：scale — 缩放系数
+  // 参数：element — 子弹元素类型（查 FX_TINTS 取色调）
+  // 参数：maxFrames — 播放结束帧（不含，截断过长尾帧，默认播完）
+  // 参数：startFrame — 起播帧（跳过前摇，默认从第 0 帧开始）
+  // 参数：ownerId — 归属实体 ID（0=独立特效；非 0 时实体消失立即停止）
+  // 返回值：true 已生成，false 资源未就绪
+  private spawnSpriteFx(name: string, x: number, y: number, angle: number, scale: number,
+                        element: number, maxFrames?: number, startFrame: number = 0,
+                        ownerId: number = 0): boolean {
+    const sheet = this.fxSheets[name];
+    if (!sheet || !sheet.loaded || !sheet.meta) return false;
+    const tint = FX_TINTS[element] ?? FX_DEFAULT_TINT;
+    const hueShift = tint.hue - FX_BASE_HUE;
+    this.spriteFxs.push({
+      sheet, x, y, angle, scale,
+      filter: `hue-rotate(${hueShift.toFixed(1)}deg) saturate(${tint.saturate.toFixed(2)}) brightness(${tint.brightness.toFixed(2)})`,
+      t: 0,
+      startFrame,
+      endFrame: Math.min(maxFrames ?? sheet.meta.frames, sheet.meta.frames),
+      ownerId,
+    });
+    return true;
+  }
+
+  // 函数功能：推进并绘制所有活跃精灵特效（按 JSON 的 fps 取帧，旋转以 pivot 为轴）
+  // 参数：ctx — 画布上下文
+  // 参数：dt — 帧间隔（秒）
+  // 参数：enemies — 本帧存活的敌人渲染命令（用于剔除已死亡敌人的附着特效）
+  // 返回值：无
+  private drawSpriteFx(ctx: CanvasRenderingContext2D, dt: number, enemies: RenderCommand[]): void {
+    if (this.spriteFxs.length === 0) return;
+
+    // 存活敌人 ID 集合：附着特效的归属实体不存在时立即停止
+    const aliveEnemyIds = new Set<number>();
+    for (const e of enemies) aliveEnemyIds.add(e.entity_id);
+
+    // 1) 剔除归属实体已消失的实例，再推进播放时间、剔除播完的实例
+    this.spriteFxs = this.spriteFxs.filter(fx => {
+      const meta = fx.sheet.meta;
+      if (!meta) return false;
+      if (fx.ownerId !== 0 && !aliveEnemyIds.has(fx.ownerId)) return false;
+      fx.t += dt;
+      return fx.startFrame + fx.t * meta.fps < fx.endFrame;
+    });
+
+    // 2) 按当前时间取帧绘制（关闭平滑，保持像素锐利）
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    for (const fx of this.spriteFxs) {
+      const meta = fx.sheet.meta!;
+      const frame = Math.min(meta.frames - 1, fx.startFrame + Math.floor(fx.t * meta.fps));
+      const sx = (frame % meta.columns) * meta.frameW;
+      const sy = Math.floor(frame / meta.columns) * meta.frameH;
+      ctx.save();
+      ctx.filter = fx.filter;
+      ctx.translate(fx.x, fx.y);
+      ctx.rotate(fx.angle);
+      ctx.scale(fx.scale, fx.scale);
+      ctx.drawImage(
+        fx.sheet.img,
+        sx, sy, meta.frameW, meta.frameH,
+        -meta.pivotX, -meta.pivotY, meta.frameW, meta.frameH,
+      );
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -594,8 +857,10 @@ export class Renderer {
     const sprite = this.enemySprites[elementType] || null;
     const spriteLoaded = this.enemySpritesLoaded[elementType] === true;
 
-    // 身体：贴图优先（圆形裁剪），加载失败则回退到原圆形色块
-    if (spriteLoaded && sprite) {
+    // 试装分支：训练模式改用像素史莱姆精灵图（评估像素风替换效果）
+    if (this.pixelEnemyMode && this.drawPixelSlime(ctx, x, y, radius, elementType, isFrozen)) {
+      // 已绘制像素史莱姆，跳过圆形贴图
+    } else if (spriteLoaded && sprite) {
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -714,6 +979,32 @@ export class Renderer {
     for (let i = 1; i <= REACTION_MAX_ID; i++) {
       if ((mask & (1 << i)) !== 0) {
         this.reactionTexts.push({ x, y, radius, type: i, t: 1.5 });
+
+        // 感电每次 DoT 跳伤害都会标记一次反应，此处同步叠一道闪电特效（绑定敌人，死亡即停）
+        if (i === REACTION_ELECTRO_CHARGED) {
+          this.spawnSpriteFx(
+            'zap-hit', x, y,
+            Math.random() * Math.PI * 2,
+            Math.max(0.55, radius / 34),
+            ElementType.Electro,  // 感电统一按雷色着色
+            28, 0, cmd.entity_id,
+          );
+        }
+
+        // 冻结触发：跳过前 13 帧雪花前摇，从霜爆爆发帧起播
+        // 精灵本身已是冰蓝色，用 None 取默认滤镜避免元素色调把蓝色转走
+        if (i === REACTION_FROZEN) {
+          const novaScale = Math.max(0.45, radius / 46);
+          // 精灵可见像素相对 pivot 约 [-88, +16]（px），下边缘压到元素条上方留 2px 间隙
+          const novaY = y + radius + 8 - 16 * novaScale;
+          this.spawnSpriteFx(
+            'frost-nova', x, novaY,
+            0,
+            novaScale,
+            ElementType.None,
+            63, 13, cmd.entity_id,
+          );
+        }
       }
     }
   }

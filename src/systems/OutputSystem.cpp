@@ -111,6 +111,9 @@ void OutputSystem::update(World& world, float dt) {
         cmd.reaction_mask_hi = 0;
         cmd.facing_dx = 0.0f;
         cmd.facing_dy = 0.0f;
+        // 实体 ID 低 16 位：客户端据此判断特效归属实体是否仍存活，
+        // 避免敌人死亡后仍有霜爆/闪电等附着特效残留播放。
+        cmd.entity_id = static_cast<uint16_t>(e & 0xFFFF);
 
         auto* elem = world.get_component<ElementStatus>(e);
         if (elem) {
@@ -244,6 +247,21 @@ void OutputSystem::update(World& world, float dt) {
                 // 尺寸系数：按承受方渲染半径自适应（20px 为基准 1.0）
                 RenderInfo* eri = world.get_component<RenderInfo>(ev.victim);
                 fx.scale = eri ? (eri->radius / 20.0f) : 1.0f;
+            }
+
+            // 子弹元素类型：供客户端选择命中特效色调
+            fx.element = static_cast<uint8_t>(payload->element);
+
+            // 子弹飞行方向（单位向量）：供客户端把朝向性特效旋转到打击方向
+            fx.dir_x = 0.0f;
+            fx.dir_y = 0.0f;
+            Velocity* bvel = world.get_component<Velocity>(ev.aggressor);
+            if (bvel) {
+                float dlen = std::sqrt(bvel->vx * bvel->vx + bvel->vy * bvel->vy);
+                if (dlen > 1e-6f) {
+                    fx.dir_x = bvel->vx / dlen;
+                    fx.dir_y = bvel->vy / dlen;
+                }
             }
             fx_queue->items.push_back(fx);
 
