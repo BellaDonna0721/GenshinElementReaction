@@ -114,6 +114,8 @@ void OutputSystem::update(World& world, float dt) {
         // 实体 ID 低 16 位：客户端据此判断特效归属实体是否仍存活，
         // 避免敌人死亡后仍有霜爆/闪电等附着特效残留播放。
         cmd.entity_id = static_cast<uint16_t>(e & 0xFFFF);
+        // 循环动画相位种子：由实体 ID 派生且逐帧稳定，客户端据此错开同屏史莱姆的蹦跳节奏
+        cmd.anim_seed = static_cast<uint8_t>((e * 37u) & 0xFF);
 
         auto* elem = world.get_component<ElementStatus>(e);
         if (elem) {

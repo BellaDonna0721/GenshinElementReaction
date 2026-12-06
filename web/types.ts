@@ -34,7 +34,7 @@ export enum EntityType {
 //   [24,28)  facing_dx            (f32, 玩家朝向X / 子弹速度方向X)
 //   [28,32)  facing_dy            (f32, 玩家朝向Y / 子弹速度方向Y)
 //   [32]     element_type         (u8, 敌人本体元素类型, 非敌人填 0)
-//   [33]     _pad                 (u8, 对齐填充)
+//   [33]     anim_seed            (u8, 循环动画相位种子，客户端用于错开史莱姆蹦跳)
 //   [34,36)  entity_id            (u16, 实体 ID 低 16 位，供客户端追踪特效归属)
 export interface RenderCommand {
   x: number;
@@ -55,6 +55,7 @@ export interface RenderCommand {
   facing_dx: number;
   facing_dy: number;
   element_type: number;    // 敌人本体元素类型（ElementType enum）
+  anim_seed: number;       // 循环动画相位种子（错开同屏史莱姆蹦跳）
   entity_id: number;       // 实体 ID 低 16 位（追踪附着特效归属）
 }
 

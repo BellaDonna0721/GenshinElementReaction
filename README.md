@@ -189,7 +189,7 @@ GenshinElementReaction/
     ├── index.html / main.ts / render.ts / types.ts
     ├── editor.html / editor.ts        # 可视化关卡编辑器
     ├── levels/                        # 关卡 JSON
-    └── assets/                        # 敌人/玩家贴图 + fx/（pixelfx 命中特效精灵图）
+    └── assets/                        # 玩家行走图/备用立绘 + fx/（pixelfx 像素史莱姆与命中特效精灵图）
 ```
 
 ## 设计约定
@@ -218,4 +218,11 @@ GenshinElementReaction/
 
 学习项目，MIT。
 
-命中/撞击/闪电特效精灵图来自 [pixelfx](https://pixelfx.io/)（MIT，可商用），位于 `web/assets/fx/`，许可证见 `web/assets/fx/LICENSE-pixelfx.txt`。
+### 素材来源与授权
+
+本项目运行时使用的第三方素材如下，版权归各原作者 / 米哈游所有，仅用于学习与非商业演示；用于其他用途前请自行确认并遵守对应授权。
+
+- **像素史莱姆、命中 / 撞击 / 闪电 / 霜爆特效**：来自 [pixelfx](https://pixelfx.io/)（MIT，可商用），位于 `web/assets/fx/`，许可证见 `web/assets/fx/LICENSE-pixelfx.txt`。
+- **玩家行走图（派蒙）**：裁切自 B 站 UP 主「流云影羽」的《原神》像素素材无偿分享系列，原素材见其 [B 站个人空间](https://space.bilibili.com/252940862)（系列示例：[《原神》像素素材 第三弹 稻妻篇](https://www.bilibili.com/video/BV1kwWd6QEKU/)）。使用需遵守作者的使用说明与《原神》同人创作指南；本项目仅取用派蒙的四方向行走帧，位于 `web/assets/paimon-walk.png`。
+
+游戏内元素符号、UI 文本、关卡数据等均为本项目自制。

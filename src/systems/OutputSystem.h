@@ -21,7 +21,7 @@ struct RenderCommand {
     float   facing_dx;      //[24,28)  玩家朝向X / 子弹速度方向X
     float   facing_dy;      //[28,32)  玩家朝向Y / 子弹速度方向Y
     uint8_t element_type;   //[32]     敌人本体元素类型（ElementType 值，非敌人填 0）
-    uint8_t _pad;           //[33]     对齐填充（保证 entity_id 2 字节对齐）
+    uint8_t anim_seed;      //[33]     循环动画相位种子（每实体稳定，客户端用于错开史莱姆蹦跳）
     uint16_t entity_id;     //[34,36)  实体 ID 低 16 位（供客户端追踪附着特效归属）
 };
 static_assert(sizeof(RenderCommand) == 36, "RenderCommand 必须保持 36 字节");

@@ -15,31 +15,33 @@ const PATH_GRID_H = 28;
 // ReactionType::ElectroCharged 的整数值（与 C++ 枚举一致），用于触发感电闪电特效
 const REACTION_ELECTRO_CHARGED = 6;
 
-// 像素史莱姆原图基色色相（绿色）
-const SLIME_BASE_HUE = 130;
 // 像素史莱姆本体在帧内的竖直中心（帧内坐标，用于把身体对齐到实体中心）
 const SLIME_BODY_CENTER_Y = 58;
 // 冰冻定格的帧号（0 = 落地静立姿势，可改成其他落地帧调整冻结观感）
 const SLIME_FROZEN_FRAME = 0;
-// 元素 → 目标色相，通过 hue-rotate 给像素史莱姆染色
-const SLIME_TARGET_HUE: Record<number, number> = {
-  [ElementType.Pyro]:    25,
-  [ElementType.Hydro]:   200,
-  [ElementType.Electro]: 275,
-  [ElementType.Cryo]:    190,
-  [ElementType.Anemo]:   160,
-  [ElementType.Geo]:     45,
+
+// 玩家行走精灵图参数（4 方向 × 3 帧，单元格 48×48；行序 下/左/右/上）
+const PLAYER_WALK_CELL = 48;
+const PLAYER_WALK_FRAMES = 3;
+const PLAYER_WALK_FPS = 8;
+const PLAYER_WALK_IDLE_FRAME = 1;  // 三帧中的中间帧作为站立姿势
+// 绘制尺寸：只放大视觉，不影响 C++ 侧的碰撞半径；72 = 48×1.5，整数倍（48/96）像素最锐利
+const PLAYER_WALK_DRAW_SIZE = 72;
+// 元素 → 像素史莱姆染色滤镜：原图基色为绿色（hue≈130），按目标色相旋转并微调饱和/亮度
+const SLIME_TINT_FILTER: Record<number, string> = {
+  [ElementType.Pyro]:    'hue-rotate(-105deg) saturate(1.35) brightness(1.05)',  // 火：橙红
+  [ElementType.Hydro]:   'hue-rotate(70deg) saturate(1.2)',                      // 水：青蓝
+  [ElementType.Electro]: 'hue-rotate(145deg) saturate(1.15) brightness(1.05)',   // 雷：紫
+  [ElementType.Cryo]:    'hue-rotate(60deg) saturate(0.6) brightness(1.25)',     // 冰：淡蓝（降饱和提亮）
+  [ElementType.Anemo]:   'hue-rotate(30deg) saturate(0.85) brightness(1.1)',     // 风：青绿
+  [ElementType.Geo]:     'hue-rotate(-85deg) saturate(0.95)',                    // 岩：金黄
 };
 
-// 函数功能：生成像素史莱姆的元素染色滤镜（冰元素额外提亮降饱和，贴近淡蓝观感）
+// 函数功能：取像素史莱姆的元素染色滤镜
 // 参数：elementType — 敌人本体元素类型
-// 返回值：Canvas 2D filter 字符串
+// 返回值：Canvas 2D filter 字符串，未知元素返回 'none'
 function slimeTintFilter(elementType: number): string {
-  const deg = (SLIME_TARGET_HUE[elementType] ?? SLIME_BASE_HUE) - SLIME_BASE_HUE;
-  if (elementType === ElementType.Cryo) {
-    return `hue-rotate(${deg}deg) saturate(0.75) brightness(1.2)`;
-  }
-  return `hue-rotate(${deg}deg) saturate(1.1)`;
+  return SLIME_TINT_FILTER[elementType] ?? 'none';
 }
 // ReactionType::Frozen 的整数值（与 C++ 枚举一致），用于触发冻结霜爆特效
 const REACTION_FROZEN = 7;
@@ -134,21 +136,22 @@ export class Renderer {
   // 活跃的精灵特效实例（客户端按 fps 推进帧并回收）
   private spriteFxs: SpriteFx[] = [];
 
-  // 像素史莱姆试装开关（仅训练模式开启，用于评估像素风替换效果）
-  private pixelEnemyMode = false;
   // 循环动画时钟（秒），驱动像素史莱姆帧推进
   private animClock = 0;
 
   // UI：左侧元素面板高亮的当前选中元素（默认 Pyro，和初始 spawn_player 一致）
   private currentElem: ElementType = ElementType.Pyro;
 
-  // 敌人贴图：按元素类型（ElementType 1~6）索引，圆形裁剪后绘制
-  private enemySprites: Array<HTMLImageElement | null> = [];
-  private enemySpritesLoaded: boolean[] = [];
-
-  // 玩家贴图（派蒙），圆形裁剪后绘制
+  // 玩家贴图（派蒙），圆形裁剪后绘制（行走图未就绪时的回退）
   private playerSprite: HTMLImageElement | null = null;
   private playerSpriteLoaded: boolean = false;
+
+  // 玩家行走贴图（派蒙四方向行走图，48×48 单元格，行序 下/左/右/上）
+  private playerWalkSprite: HTMLImageElement | null = null;
+  private playerWalkLoaded: boolean = false;
+  // 上一帧玩家位置：用于判断是否在移动（移动才播放行走帧，静止定格）
+  private playerPrevX = Number.NaN;
+  private playerPrevY = Number.NaN;
 
   // 函数功能：设置当前选中的元素，立即更新左侧面板高亮
   // 参数：elem — 目标元素
@@ -165,42 +168,23 @@ export class Renderer {
     this.width = canvas.width;
     this.height = canvas.height;
 
-    // 预加载各元素史莱姆贴图（ElementType 1~6 对应 assets 下同名 jpg）
-    const ENEMY_SPRITE_SRC: Record<number, string> = {
-      [ElementType.Pyro]:    'assets/PyroSlime.jpg',
-      [ElementType.Hydro]:   'assets/HydroSlime.jpg',
-      [ElementType.Electro]: 'assets/ElectroSlime.jpg',
-      [ElementType.Cryo]:    'assets/CryoSlime.jpg',
-      [ElementType.Anemo]:   'assets/AnemoSlime.jpg',
-      [ElementType.Geo]:     'assets/GeoSlime.jpg',
-    };
-    for (const [etStr, src] of Object.entries(ENEMY_SPRITE_SRC)) {
-      const et = Number(etStr);
-      const img = new Image();
-      img.onload = () => { this.enemySpritesLoaded[et] = true; };
-      img.src = src;
-      this.enemySprites[et] = img;
-    }
-
-    // 预加载玩家贴图
+    // 预加载玩家贴图（高清算派蒙，保留作回退）
     this.playerSprite = new Image();
     this.playerSprite.onload = () => { this.playerSpriteLoaded = true; };
     this.playerSprite.src = 'assets/paimon.png';
+
+    // 预加载玩家行走贴图（派蒙四方向行走图，遵守原神二次创作指南）
+    this.playerWalkSprite = new Image();
+    this.playerWalkSprite.onload = () => { this.playerWalkLoaded = true; };
+    this.playerWalkSprite.src = 'assets/paimon-walk.png';
 
     // 预加载像素风命中特效（pixelfx，MIT）：精灵图 + Aseprite 帧数据
     this.loadFxSheet('bullet-impact', 'assets/fx/bullet-impact');
     this.loadFxSheet('hit-spark',     'assets/fx/hit-spark');
     this.loadFxSheet('zap-hit',       'assets/fx/zap-hit');
     this.loadFxSheet('frost-nova',    'assets/fx/frost-nova');
-    // 像素史莱姆（训练模式试装用）
+    // 敌人身体：像素史莱姆（按元素染色循环播放）
     this.loadFxSheet('slime',         'assets/fx/slime');
-  }
-
-  // 函数功能：开关像素史莱姆试装（true 时敌人身体改画像素史莱姆循环动画）
-  // 参数：enabled — 是否启用
-  // 返回值：无
-  setPixelEnemyMode(enabled: boolean): void {
-    this.pixelEnemyMode = enabled;
   }
 
   // 函数功能：绘制一帧：背景/网格/墙体→实体分层→血条→特效→飘字→HUD→调试层
@@ -606,17 +590,18 @@ export class Renderer {
   // 参数：radius — 实体碰撞半径
   // 参数：elementType — 敌人本体元素类型（决定染色）
   // 参数：frozen — 是否处于冻结状态（true 时暂停动画、定格在落地帧）
+  // 参数：phaseSeed — 逐实体稳定的相位种子（错开同屏史莱姆的蹦跳节奏）
   // 返回值：true 已绘制，false 资源未就绪
-  private drawPixelSlime(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, elementType: number, frozen: boolean): boolean {
+  private drawPixelSlime(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, elementType: number, frozen: boolean, phaseSeed: number): boolean {
     const sheet = this.fxSheets['slime'];
     if (!sheet || !sheet.loaded || !sheet.meta) return false;
     const meta = sheet.meta;
 
     const scale = (radius / 20) * 0.70;                       // 体型自适应缩放
-    // 冰冻时定格在落地帧，表现为被冻住的姿态；否则按动画时钟循环
+    // 冰冻时定格在落地帧，表现为被冻住的姿态；否则按动画时钟循环，并按实体种子错开相位
     const frame = frozen
       ? Math.min(SLIME_FROZEN_FRAME, meta.frames - 1)
-      : Math.floor(this.animClock * meta.fps) % meta.frames;
+      : (Math.floor(this.animClock * meta.fps) + phaseSeed) % meta.frames;
     const sx = (frame % meta.columns) * meta.frameW;
     const sy = Math.floor(frame / meta.columns) * meta.frameH;
 
@@ -790,8 +775,55 @@ export class Renderer {
       ctx.restore();
     }
 
-    // 身体：贴图优先（圆形裁剪），加载失败则回退到原圆形色块
-    if (this.playerSpriteLoaded && this.playerSprite) {
+    // 朝向小三角：画在身体之下作为地面朝向指示，避免遮挡像素立绘
+    if ((facing_dx !== 0 || facing_dy !== 0)) {
+      const len = radius + 26;
+      const tipX = x + facing_dx * len;
+      const tipY = y + facing_dy * len;
+      const perpX = -facing_dy;
+      const perpY = facing_dx;
+      const w = 6;
+
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(
+        x + facing_dx * (radius + 14) + perpX * w,
+        y + facing_dy * (radius + 14) + perpY * w,
+      );
+      ctx.lineTo(
+        x + facing_dx * (radius + 14) - perpX * w,
+        y + facing_dy * (radius + 14) - perpY * w,
+      );
+      ctx.closePath();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    // 是否在移动：位移超过阈值才播放行走帧，静止时定格在中间站立帧
+    const moving = Math.abs(x - this.playerPrevX) + Math.abs(y - this.playerPrevY) > 0.5;
+    this.playerPrevX = x;
+    this.playerPrevY = y;
+
+    // 身体：派蒙四方向行走图优先（1:1 像素、关闭平滑）；未就绪时回退高清圆形贴图
+    if (this.playerWalkLoaded && this.playerWalkSprite) {
+      // 朝向选行：行序 0=下 1=左 2=右 3=上（与素材排布一致）
+      let row = 0;
+      if (Math.abs(facing_dx) > Math.abs(facing_dy)) row = facing_dx > 0 ? 2 : 1;
+      else if (facing_dy < 0) row = 3;
+      // 移动时按固定帧率循环 3 帧，静止时定格中间帧
+      const frame = moving
+        ? Math.floor(this.animClock * PLAYER_WALK_FPS) % PLAYER_WALK_FRAMES
+        : PLAYER_WALK_IDLE_FRAME;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(
+        this.playerWalkSprite,
+        frame * PLAYER_WALK_CELL, row * PLAYER_WALK_CELL, PLAYER_WALK_CELL, PLAYER_WALK_CELL,
+        x - PLAYER_WALK_DRAW_SIZE / 2, y - PLAYER_WALK_DRAW_SIZE / 2,
+        PLAYER_WALK_DRAW_SIZE, PLAYER_WALK_DRAW_SIZE,
+      );
+      ctx.restore();
+    } else if (this.playerSpriteLoaded && this.playerSprite) {
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -812,30 +844,6 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
-
-    // 朝向小三角（显示面朝方向）
-    if ((facing_dx !== 0 || facing_dy !== 0)) {
-      const len = radius + 14;
-      const tipX = x + facing_dx * len;
-      const tipY = y + facing_dy * len;
-      const perpX = -facing_dy;
-      const perpY = facing_dx;
-      const w = 6;
-
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(
-        x + facing_dx * (radius + 4) + perpX * w,
-        y + facing_dy * (radius + 4) + perpY * w,
-      );
-      ctx.lineTo(
-        x + facing_dx * (radius + 4) - perpX * w,
-        y + facing_dy * (radius + 4) - perpY * w,
-      );
-      ctx.closePath();
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-    }
   }
 
   // 函数功能：绘制敌人（身体 + 内外元素光环 + 元素量条 + 反应飘字入队）
@@ -848,38 +856,15 @@ export class Renderer {
             element1_type, element2_type,
             element1_gauge, element2_gauge,
             reaction_mask_lo, reaction_mask_hi,
-            bullet_strength, element_type } = cmd;
+            bullet_strength, element_type, anim_seed } = cmd;
     const isFrozen = bullet_strength === 1;  // 冻结标志（复用 bullet_strength 字段）
     const FROZEN_COLOR = '#BFFFFF';          // 冻元素：更亮的淡蓝色，区分普通冰
 
     // 敌人本体元素类型（独立字段，C++ 端从 EnemyAI.element_type 写入）
     const elementType = element_type;
-    const sprite = this.enemySprites[elementType] || null;
-    const spriteLoaded = this.enemySpritesLoaded[elementType] === true;
 
-    // 试装分支：训练模式改用像素史莱姆精灵图（评估像素风替换效果）
-    if (this.pixelEnemyMode && this.drawPixelSlime(ctx, x, y, radius, elementType, isFrozen)) {
-      // 已绘制像素史莱姆，跳过圆形贴图
-    } else if (spriteLoaded && sprite) {
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      // 保持贴图原始宽高比，在圆内缩放到"至少一个维度填满"，超出部分由 clip 裁掉
-      // 竖图（立绘）宽度方向填满、上下溢出被裁；横图高度方向填满、左右溢出被裁
-      const maxSize = radius * 2;
-      const natW = sprite.naturalWidth;
-      const natH = sprite.naturalHeight;
-      const scale = Math.max(maxSize / natW, maxSize / natH);
-      const drawW = natW * scale;
-      const drawH = natH * scale;
-      ctx.drawImage(sprite, x - drawW / 2, y - drawH / 2, drawW, drawH);
-      ctx.restore();
-    } else {
-      // 回退：纯色圆形
+    // 身体：像素史莱姆按元素染色；资源未就绪时回退纯色圆形
+    if (!this.drawPixelSlime(ctx, x, y, radius, elementType, isFrozen, anim_seed)) {
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(${r},${g},${b},${a / 255})`;
@@ -892,11 +877,11 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // 冰冻覆盖：冻结时给敌人身体叠一层淡蓝色半透明
+    // 冰冻覆盖：冻结时给身体叠一层淡蓝色半透明（椭圆贴合像素史莱姆体型）
     if (isFrozen) {
       ctx.save();
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.ellipse(x, y, radius * 1.2, radius * 1.1, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(180, 240, 255, 0.35)';
       ctx.fill();
       ctx.restore();

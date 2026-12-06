@@ -230,6 +230,7 @@ function readRenderCommands(): import('./types.js').RenderCommand[] {
       facing_dx:      f32[(base + 24)   / 4],
       facing_dy:      f32[(base + 28)   / 4],
       element_type:   heap[base + 32],
+      anim_seed:      heap[base + 33],
       entity_id:      heap[base + 34] | (heap[base + 35] << 8),
     });
   }
@@ -542,8 +543,6 @@ function gameLoop(timestamp: number): void {
 // 返回值：无
 function showScreen(scene: Scene): void {
   currentScene = scene;
-  // 像素史莱姆试装仅在训练模式开启，关卡模式仍用原贴图
-  if (renderer) renderer.setPixelEnemyMode(scene === 'training');
   document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
   if (scene === 'menu')      document.getElementById('menuScreen')?.classList.add('active');
   if (scene === 'help')      document.getElementById('helpScreen')?.classList.add('active');
