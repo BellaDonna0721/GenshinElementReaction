@@ -33,3 +33,6 @@ debug手册.md
 _Trae_Match/
 .wrangler/
 minigame/
+
+# —— 部署产物（由 deploy.bat 生成，两端各自重新构建）——
+deploy/
