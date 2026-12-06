@@ -38,6 +38,7 @@ interface GameModule {
   _wasm_get_score: () => number;
   _wasm_get_level: () => number;
   _wasm_get_player_hp_ratio: () => number;
+  _wasm_get_player_element: () => number;
   _wasm_get_buff_choices: (out_ptr: number) => number;
   _wasm_select_buff: (buff_id: number) => void;
   _wasm_get_active_buff_count: () => number;
@@ -466,6 +467,15 @@ function hideReactionLog(): void {
   reactionLogEl?.classList.remove('active');
 }
 
+// 函数功能：把 C++ 侧当前射击元素同步到左上角高亮（元素真源在 C++，过关/重开都会重置元素）
+// 参数：无
+// 返回值：无
+function syncPlayerElementFromWasm(): void {
+  const elem = wasmModule._wasm_get_player_element() as ElementType;
+  if (elem === ElementType.None) return;  // 未初始化 / 找不到玩家时保持现状
+  renderer.setCurrentElement(elem);
+}
+
 // 函数功能：主循环：转发输入→推进 wasm→读取各通道并绘制，按场景处理反应记录与结算
 // 参数：timestamp — requestAnimationFrame 时间戳（毫秒）
 // 返回值：无
@@ -478,6 +488,9 @@ function gameLoop(timestamp: number): void {
 
   syncInput();
   wasmModule._wasm_update(dt);
+
+  // 元素高亮以 C++ 为唯一真源：过关切换/死亡重开重置元素后，高亮当帧即同步，避免显示与实际发射不一致
+  syncPlayerElementFromWasm();
 
   // 获取玩家血量比例（0~100）
   const playerHpRatio = wasmModule._wasm_get_player_hp_ratio() / 100;

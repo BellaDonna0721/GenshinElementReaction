@@ -22,6 +22,7 @@
 #include "../components/singletonComponents/HitEventQueue.h"
 #include "../components/singletonComponents/GameState.h"
 #include "../components/Health.h"
+#include "../components/PlayerStats.h"
 #include "../components/IdentityTag.h"
 #include "../components/EnemyAI.h"
 #include "../components/PathFollowAI.h"
@@ -314,6 +315,22 @@ int wasm_get_player_hp_ratio() {
         }
     }
     return 100;
+}
+
+// 函数功能：查询玩家当前射击元素（元素选择的唯一真源，前端据此同步 UI 高亮）
+// 参数：无
+// 返回值：当前元素（ElementType 枚举值 1~6，找不到玩家或未初始化返回 0=None）
+EMSCRIPTEN_KEEPALIVE
+int wasm_get_player_element() {
+    if (!g_world) return 0;
+    for (auto e : g_world->query<PlayerStats, IdentityTag>()) {
+        auto* id = g_world->get_component<IdentityTag>(e);
+        if (id && id->identity_type == Identity::Player) {
+            PlayerStats* ps = g_world->get_component<PlayerStats>(e);
+            return ps ? static_cast<int>(ps->current_element) : 0;
+        }
+    }
+    return 0;
 }
 
 // 函数功能：读取候选增益 ID 列表
