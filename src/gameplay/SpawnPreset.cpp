@@ -3,6 +3,7 @@
 #include "../components/Velocity.h"
 #include "../components/ElementStatus.h"
 #include "../components/ElementICDStatus.h"
+#include "../components/Resistance.h"
 #include "../components/RenderInfo.h"
 #include "../components/FacingDirection.h"
 #include "../components/SphereCollider.h"
@@ -130,6 +131,10 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     // 3b. 元素附着 ICD（每个敌人独立一套 Weak/Strong 计数+计时）
     ElementICDStatus icd;
     world.add_component<ElementICDStatus>(e, icd);
+
+    // 3c. 元素抗性（本项目怪物统一按史莱姆模型：自身元素 70%，其余元素 10%）
+    Resistance resist = make_resistance_for_enemy(preset.element);
+    world.add_component<Resistance>(e, resist);
 
     // 4. 渲染信息（颜色+半径来自 preset）
     RenderInfo ri;

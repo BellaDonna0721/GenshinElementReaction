@@ -176,6 +176,18 @@ function onMouseUp(e: MouseEvent): void {
   if (e.button === 2) input.mouseRightClick = false;
 }
 
+// 函数功能：滚轮切换玩家元素——向下滚 1→6 递增，向上滚 6→1 递减，首尾循环
+// 参数：e — 滚轮事件
+// 返回值：无
+function onWheel(e: WheelEvent): void {
+  e.preventDefault();
+  // 以本帧尚未提交的 elemKey 为基准，保证同一帧内连续滚动也能逐步切换
+  const base = input.elemKey || wasmModule?._wasm_get_player_element() || ElementType.Pyro;
+  const next = ((base - 1 + (e.deltaY > 0 ? 1 : -1) + 6) % 6) + 1;
+  input.elemKey = next;
+  renderer.setCurrentElement(next as ElementType);
+}
+
 // 函数功能：把本帧输入转发给 wasm，并清零脉冲式的 element_key
 // 参数：无
 // 返回值：无
@@ -501,10 +513,12 @@ function gameLoop(timestamp: number): void {
   const playerHpRatio = wasmModule._wasm_get_player_hp_ratio() / 100;
 
   const commands = readRenderCommands();
+  // 训练场固定不显示墙体碰撞热力图（不受 C++ DEBUG_GRID_EXPAND 调试开关控制）
+  const costmap = currentScene === 'training' ? null : readCostmap();
   renderer.draw(
     commands, readHealthBars(), readDamageNumbers(),
     readWalls(), readHitFx(), playerHpRatio, dt,
-    readBossPath(), readCostmap(),
+    readBossPath(), costmap,
   );
 
   // 训练模式：累计计时 + 采集本帧发生的元素反应并刷新记录面板
@@ -775,6 +789,7 @@ async function init(): Promise<void> {
   canvas.addEventListener('mousemove', onMouseMove);
   canvas.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup',   onMouseUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // 主菜单按钮

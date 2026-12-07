@@ -54,11 +54,6 @@ struct ElementStatus {
     // 只有同时存在 Hydro + Electro 时才 >0；其他情况自动为 0
     float electrocharged_cooldown = 0.0f;
 
-    // —— 待处理命中元素（ElementReactionSystem 写，本帧统一处理）——
-    ElementType     pending_element  = ElementType::None;
-    ElementStrength pending_strength = ElementStrength::Weak;
-    float           pending_base_damage = 0.0f;  // 触发攻击的基础伤害（增幅反应倍率计算用，ElementReactionSystem 写入）
-
     // 反应脉冲位掩码（OutputSystem 每帧消费一次）：位下标 = ReactionType 枚举值，
     // 同帧多反应 OR 叠加；当前最大 bit 13（Crystallize），故 uint16 足够。
     uint16_t pending_reaction_mask = 0;
@@ -66,8 +61,6 @@ struct ElementStatus {
     // 查询工具
     // 至少一个槽位有元素 → 视为 active（敌人身上有 aura 环）
     bool is_active() const { return attached_slots[0].is_valid() || attached_slots[1].is_valid(); }
-
-    bool has_pending() const { return pending_element != ElementType::None; }
 
     int attached_count() const {
         return (attached_slots[0].is_valid() ? 1 : 0) + (attached_slots[1].is_valid() ? 1 : 0);
@@ -88,13 +81,6 @@ struct ElementStatus {
         if (!attached_slots[0].is_valid()) return &attached_slots[0];
         if (!attached_slots[1].is_valid()) return &attached_slots[1];
         return nullptr;
-    }
-
-    // 写工具
-    void clear_pending() {
-        pending_element       = ElementType::None;
-        pending_strength      = ElementStrength::Weak;
-        pending_base_damage   = 0.0f;
     }
 
     // 标记一个反应发生过（OR 进位掩码；同反应重复标记不叠加）

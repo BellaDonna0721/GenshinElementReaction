@@ -4,6 +4,7 @@
 #include "../components/IdentityTag.h"
 #include "../components/EnemyAI.h"
 #include "../components/ElementStatus.h"
+#include "../components/Resistance.h"
 #include "../components/AttackCooldown.h"
 #include "../components/ElementPayload.h"
 #include "../components/PlayerStats.h"
@@ -137,8 +138,13 @@ void DamageSystem::update(World& world, float dt) {
             continue;
         }
 
+        // 抗性乘区：按目标对该伤害元素的当前有效抗性结算。
+        // 扩散减抗由 ElementReactionSystem 在本帧更早施加，因此中心目标的本次扩散伤害会吃到减抗。
+        const Resistance* resist = world.get_component<Resistance>(ev.target);
+        float final_damage = ev.amount * compute_resistance_multiplier(resist, ev.element);
+
         // 扣血
-        hp->current_hp -= ev.amount;
+        hp->current_hp -= final_damage;
 
         // 玩家受击后启动 0.5s 无敌帧（统一在此设置）
         if (id && id->identity_type == Identity::Player) {
@@ -152,7 +158,7 @@ void DamageSystem::update(World& world, float dt) {
             DamageNumberQueue::DamageNumber dn;
             dn.x = t->x;
             dn.y = t->y;
-            dn.amount = static_cast<int>(std::round(ev.amount));
+            dn.amount = static_cast<int>(std::round(final_damage));
             dn.r = c.r;
             dn.g = c.g;
             dn.b = c.b;

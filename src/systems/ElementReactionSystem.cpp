@@ -9,6 +9,7 @@
 #include "../components/IdentityTag.h"
 #include "../components/ShieldPickup.h"
 #include "../components/ElementPayload.h"
+#include "../components/Resistance.h"
 #include "../components/PlayerStats.h"
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/HitEventQueue.h"
@@ -63,6 +64,28 @@ static ElementType get_transformative_damage_element(ReactionType rt) {
         case ReactionType::SwirlCryo:      return ElementType::Cryo;
         default:                           return ElementType::None;
     }
+}
+
+// 函数功能：对扩散反应的目标施加对应元素的减抗（翠绿之影 4 件套模型）。
+// 参数：world — ECS 世界
+// 参数：target — 承受扩散的目标
+// 参数：rt — 反应类型（仅扩散反应生效，其余直接忽略）
+// 返回值：无
+static void apply_swirl_res_shred(World& world, Entity target, ReactionType rt) {
+    ElementType elem = ElementType::None;
+    switch (rt) {
+        case ReactionType::SwirlPyro:    elem = ElementType::Pyro;    break;
+        case ReactionType::SwirlHydro:   elem = ElementType::Hydro;   break;
+        case ReactionType::SwirlElectro: elem = ElementType::Electro; break;
+        case ReactionType::SwirlCryo:    elem = ElementType::Cryo;    break;
+        default: return;  // 非扩散反应不减抗
+    }
+    Resistance* res = world.get_component<Resistance>(target);
+    if (!res) return;
+    resistance_apply_shred(*res,
+                           elem,
+                           ResistanceConfig::SWIRL_SHRED_AMOUNT,
+                           ResistanceConfig::SWIRL_SHRED_DURATION);
 }
 
 // 函数功能：向 DamageQueue 写入一段剧变反应伤害事件。
@@ -348,27 +371,11 @@ void ElementReactionSystem::update(World& world, float dt) {
         break;
     }
 
-    // 消费 HitEventQueue：把子弹命中事件翻译成待处理附着（pending）
-    //   pending_base_damage 每次命中都写（不受 ICD 限制）；
-    //   pending_element / pending_strength 仅在 ICD 通过时写入。
+    // 命中输入（伤害元素/附着元素/强度/基础伤害）在单帧内用局部变量承载：
+    //   hit_damage_element 每次命中都记录（不受 ICD 限制，用于抗性乘区与飘字颜色）；
+    //   hit_attach_element / hit_strength 仅在 ICD 放行时记录（用于附着/反应判定）。
     //   此时子弹尚未归池（归池由 OutputSystem 在流水线末尾完成），可安全读取 payload。
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
-    if (hit_queue) {
-        for (const auto& ev : hit_queue->events) {
-            if (ev.type != HitEventQueue::Type::BulletHitEnemy) continue;  // 只处理子弹命中敌人
-            ElementStatus* es = world.get_component<ElementStatus>(ev.victim);
-            ElementPayload* payload = world.get_component<ElementPayload>(ev.aggressor);
-            if (!es || !payload) continue;
-            es->pending_base_damage = payload->base_damage;
-            bool allow = true;
-            ElementICDStatus* icd = world.get_component<ElementICDStatus>(ev.victim);
-            if (icd) allow = icd_hit_allowed(*icd, payload->element, payload->strength);
-            if (allow) {
-                es->pending_element  = payload->element;
-                es->pending_strength = payload->strength;
-            }
-        }
-    }
 
     // 对所有带 ElementStatus + ElementICDStatus 的实体生效（玩家/敌人统一处理）。
     for (auto e : world.query<ElementStatus, ElementICDStatus>()) {
@@ -376,8 +383,33 @@ void ElementReactionSystem::update(World& world, float dt) {
         auto* icd  = world.get_component<ElementICDStatus>(e);
         if (!elem || !icd) continue;
 
+        // 消费本实体的子弹命中事件（命中输入只在本次迭代内使用，无需写入组件）
+        ElementType     hit_damage_element = ElementType::None;      // 本次伤害元素（不受 ICD 限制）
+        ElementType     hit_attach_element = ElementType::None;      // 本次附着元素（仅 ICD 放行时记录）
+        ElementStrength hit_strength       = ElementStrength::Weak;  // 本次附着强度（仅 ICD 放行时记录）
+        float           hit_base_damage    = 0.0f;                   // 本次命中基础伤害
+        if (hit_queue) {
+            for (const auto& ev : hit_queue->events) {
+                if (ev.type != HitEventQueue::Type::BulletHitEnemy) continue;  // 只处理子弹命中敌人
+                if (ev.victim != e) continue;
+                ElementPayload* payload = world.get_component<ElementPayload>(ev.aggressor);
+                if (!payload) continue;
+                hit_base_damage    = payload->base_damage;
+                hit_damage_element = payload->element;  // ICD 只限制附着，不改变本次伤害的元素类型
+                if (icd_hit_allowed(*icd, payload->element, payload->strength)) {
+                    hit_attach_element = payload->element;
+                    hit_strength       = payload->strength;
+                }
+            }
+        }
+
         // 阶段 0：ICD 计时器每帧衰减（到点强制刷新计数）
         icd_decay_tick(*icd, dt);
+
+        // 阶段 0.5：扩散减抗计时递减（先推进旧状态，再处理本帧新命中）
+        if (Resistance* resist = world.get_component<Resistance>(e)) {
+            resistance_tick(*resist, dt);
+        }
 
         // 阶段 1：每个附着槽独立自然衰减
         decay_slots(*elem, dt);
@@ -385,14 +417,14 @@ void ElementReactionSystem::update(World& world, float dt) {
         // 阶段 2：感电 1 秒共存 DoT 节拍
         tick_electrocharged_dot(*elem, dt, dmg_queue, e, elemental_mastery);
 
-        // 阶段 3：解析碰撞命中写入的待处理元素 + 直射伤害
-        //   注意：pending_base_damage 每次命中都写入（不受 ICD 限制），
-        //         pending_element 仅在 ICD 通过时写入。
+        // 阶段 3：解析本帧命中输入 + 直射伤害
+        //   注意：hit_base_damage / hit_damage_element 每次命中都记录（不受 ICD 限制），
+        //         hit_attach_element 仅在 ICD 通过时记录。
         //   结算规则：触发增幅反应 → damage_mult = 反应倍率；否则 → 1.0（直射）。
         //   最终统一推送一次 base_damage × damage_mult，保证每次命中只产生一个飘字。
-        if (elem->pending_base_damage > 0.0f) {
-            ElementType pending_T = elem->pending_element;
-            ElementStrength pending_S = elem->pending_strength;
+        if (hit_base_damage > 0.0f) {
+            ElementType pending_T = hit_attach_element;
+            ElementStrength pending_S = hit_strength;
             // 后手触发元素量：用 theoretical_gauge（不 ×0.8），全额参与反应
             // 0.8 附着损耗仅适用于先手附着（attach_element / 同元素刷新），不适用于后手触发
             float trigger_gauge = get_element_strength_params(pending_S).theoretical_gauge;
@@ -424,6 +456,8 @@ void ElementReactionSystem::update(World& world, float dt) {
                     if (transformative_once_mask & (1u << idx)) return;
                     // 标记已结算
                     transformative_once_mask |= (1u << idx);
+                    // 扩散：中心目标先减抗，再结算本次扩散伤害（原作时序）
+                    apply_swirl_res_shred(world, e, rt);
                     push_transformative_damage(dmg_queue, e, rt, elemental_mastery);
                 };
 
@@ -674,6 +708,8 @@ void ElementReactionSystem::update(World& world, float dt) {
                             }
 
                             // 剧变反应：额外一段伤害，仅取决于精通（与 base_damage 无关）
+                            // 扩散：中心目标先减抗，再结算本次扩散伤害（原作时序）
+                            apply_swirl_res_shred(world, e, rule->result);
                             push_transformative_damage(dmg_queue, e, rule->result, elemental_mastery);
                         }
                     }
@@ -686,21 +722,18 @@ void ElementReactionSystem::update(World& world, float dt) {
             //   无反应：amount = base_damage × 1.0
             //   增幅反应：amount = base_damage × mult × elem_dmg_mult
             //   保证每次命中只产生一个伤害飘字
-            if (dmg_queue && elem->pending_base_damage > 0.0f) {
-                float amount = elem->pending_base_damage * damage_mult;
+            if (dmg_queue && hit_base_damage > 0.0f) {
+                float amount = hit_base_damage * damage_mult;
                 // 触发了反应才应用元素反应伤害增益
                 if (damage_reaction != ReactionType::None) amount *= elem_dmg_mult;
                 DamageQueue::DamageEvent rev;
                 rev.target   = e;
                 rev.source   = INVALID_ENTITY;  // 直射/增幅伤害：玩家发起，无敌人来源
                 rev.amount   = amount;
-                rev.element  = pending_T;
+                rev.element  = hit_damage_element;
                 rev.reaction = damage_reaction;
                 dmg_queue->events.push_back(rev);
             }
-
-            // 消费待处理输入
-            elem->clear_pending();
         }
 
         // 末尾：最终槽清理（量为0或时长为0 → 清空类型）
