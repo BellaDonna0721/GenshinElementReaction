@@ -1,15 +1,15 @@
 @echo off
 chcp 65001 >nul
 echo ========================================
-echo   GenshinElementReaction - 启动服务器
+echo   GenshinElementReaction - Dev Server
 echo ========================================
 echo.
-echo   浏览器打开: http://localhost:3000/web/index.html
-echo   按 Ctrl+C 停止服务器
+echo   Open in browser: http://localhost:3000/web/index.html
+echo   Press Ctrl+C to stop the server
 echo ========================================
 echo.
 
-:: 用自定义 HTTP 服务器（强制 no-cache，防止 Edge 缓存旧版 wasm/js）
+:: Custom HTTP server (forces no-cache so Edge never serves a stale wasm/js build)
 python serve.py 3000
 
 pause
