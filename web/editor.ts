@@ -1,14 +1,14 @@
 // 关卡编辑器：独立页面，不加载 wasm，负责编辑并导入/导出 levels/levels.json。
 // 数据格式：level_id、is_getbuff、player_spawn{x,y}、walls[{x,y,w,h}]、waves[{delay,spawns:[{preset_id,x,y}]}]；坐标均为 0~1 归一化。
 
-const WORLD_W = 1000;
-const WORLD_H = 700;
+const WORLD_W = 1600;
+const WORLD_H = 900;
 
 // 寻路网格参数：必须与 C++ 侧 GameConfig（PATH_CELL_SIZE / PATH_GRID_W / PATH_GRID_H / PATH_AGENT_CLEARANCE）
 // 保持一致。编辑器据此复刻 build_grid 实时预览膨胀效果；网格辅助线也复用同一尺寸，与寻路格对齐。
 const PATH_CELL_SIZE = 25;
-const PATH_GRID_W = 40;
-const PATH_GRID_H = 28;
+const PATH_GRID_W = 64;
+const PATH_GRID_H = 36;
 const PATH_AGENT_CLEARANCE = 36;
 const GRID_SIZE = PATH_CELL_SIZE; // 网格辅助线间距（像素）
 

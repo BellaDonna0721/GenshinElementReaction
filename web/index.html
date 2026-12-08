@@ -115,6 +115,13 @@
       border-radius: 4px;
       display: block;
       cursor: crosshair;
+      /* 世界 1600×900（16:9）：取视口内能容纳的最大 16:9 尺寸，等比铺满窗口 */
+      width: min(calc(100vw - 16px), calc((100vh - 16px) * 16 / 9));
+      /* 固定 16:9，不依赖 canvas 缓冲区（canvas.width/height）的当前值，
+         否则脚本版本与页面版本不一致时（如浏览器缓存了旧的 1000×700 脚本），
+         高度会被算成 width×0.7 而超出视口，导致整页上下滚动 */
+      aspect-ratio: 16 / 9;
+      height: auto;
     }
     /* 画布包裹层：让反应记录面板以画布为定位基准（右上角） */
     .game-canvas-wrap {
@@ -335,7 +342,7 @@
   <!-- ===== 游戏场景（训练模式 / 关卡模式） ===== -->
   <div id="gameScreen" class="screen">
     <div class="game-canvas-wrap">
-      <canvas id="gameCanvas" width="1000" height="700"></canvas>
+      <canvas id="gameCanvas" width="1600" height="900"></canvas>
       <!-- 暂停按钮（画布右上角，点击弹出暂停面板；Esc 键等效） -->
       <button id="btnPause" class="pause-btn" title="暂停 (Esc)"></button>
       <!-- 训练模式专用：元素反应记录面板（右上角，固定大小，滚轮滚动） -->

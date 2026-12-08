@@ -386,8 +386,8 @@ function readBossPath(): Array<{ x: number; y: number }> {
 }
 
 // 寻路网格尺寸，须与 C++ GameConfig 一致
-const PATH_GRID_W = 40;
-const PATH_GRID_H = 28;
+const PATH_GRID_W = 64;
+const PATH_GRID_H = 36;
 // 函数功能：读取寻路网格掩码（每格一个 float，<0 不可通行、0 可通行），供膨胀格标红
 // 参数：无
 // 返回值：长度为 W×H 的网格数组，无数据时为 null
@@ -775,8 +775,9 @@ function hideOverlay(): void {
 async function init(): Promise<void> {
   canvas = document.getElementById('gameCanvas') as HTMLCanvasElement;
   if (!canvas) throw new Error('Canvas not found');
-  canvas.width = 1000;
-  canvas.height = 700;
+  // 世界与画布统一为 1600×900（16:9），显示尺寸由 CSS 等比缩放；鼠标坐标按 canvas 比例换算自动适配
+  canvas.width = 1600;
+  canvas.height = 900;
   renderer = new Renderer(canvas);
 
   // 训练模式反应记录面板 DOM 引用

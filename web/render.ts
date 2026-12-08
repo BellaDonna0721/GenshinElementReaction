@@ -9,8 +9,8 @@ import {
 // 寻路网格参数：必须与 C++ 侧 GameConfig 的 PATH_CELL_SIZE / PATH_GRID_W / PATH_GRID_H 保持一致，
 // 网格白线、寻路热力图、后端 A* 三者共用同一套格子，便于观察对齐。
 const PATH_CELL_SIZE = 25;
-const PATH_GRID_W = 40;
-const PATH_GRID_H = 28;
+const PATH_GRID_W = 64;
+const PATH_GRID_H = 36;
 
 // ReactionType::ElectroCharged 的整数值（与 C++ 枚举一致），用于触发感电闪电特效
 const REACTION_ELECTRO_CHARGED = 6;

@@ -3,7 +3,7 @@
     "level_id": 1,
     "is_getbuff": true,
     "player_spawn": {
-      "x": 0.1458,
+      "x": 0.2154,
       "y": 0.8419
     },
     "walls": [],
@@ -13,7 +13,7 @@
         "spawns": [
           {
             "preset_id": 3,
-            "x": 0.333,
+            "x": 0.3658,
             "y": 0.5194
           }
         ]
@@ -24,7 +24,7 @@
     "level_id": 2,
     "is_getbuff": true,
     "player_spawn": {
-      "x": 0.2852,
+      "x": 0.3274,
       "y": 0.5563
     },
     "walls": [],
@@ -34,7 +34,7 @@
         "spawns": [
           {
             "preset_id": 3,
-            "x": 0.6278,
+            "x": 0.6027,
             "y": 0.5677
           }
         ]
@@ -45,7 +45,7 @@
     "level_id": 3,
     "is_getbuff": true,
     "player_spawn": {
-      "x": 0.15,
+      "x": 0.2188,
       "y": 0.5
     },
     "walls": [],
@@ -55,7 +55,7 @@
         "spawns": [
           {
             "preset_id": 3,
-            "x": 0.4515,
+            "x": 0.461,
             "y": 0.8106
           }
         ]

@@ -3,8 +3,8 @@
 // GameConfig —— 世界尺寸、调试开关与路径网格的全局常量。
 
 namespace GameConfig {
-    constexpr float WORLD_W      = 1000.0f;  // 世界宽度（画布宽，原点在左上角，Y 向下）
-    constexpr float WORLD_H      = 700.0f;   // 世界高度（画布高）
+    constexpr float WORLD_W      = 1600.0f;  // 世界宽度（画布宽，16:9，原点在左上角，Y 向下）
+    constexpr float WORLD_H      = 900.0f;   // 世界高度（画布高）
 
     // === 调试可视化开关 ===
     // 开发测试时设为 true，发布版本设为 false 关闭
@@ -13,8 +13,8 @@ namespace GameConfig {
 
     // === 路径网格参数 ===
     constexpr float PATH_CELL_SIZE = 25.0f;
-    constexpr int   PATH_GRID_W   = 40;      // 1000 / 25
-    constexpr int   PATH_GRID_H   = 28;      // 700 / 25
+    constexpr int   PATH_GRID_W   = 64;      // 1600 / 25
+    constexpr int   PATH_GRID_H   = 36;      // 900 / 25
 
     // 寻路 agent（Boss）的碰撞半径：路径中心线到任一墙体需保持该净空，
     // 由 PathFinder 在网格构建阶段做几何膨胀保证，运行时不再靠碰撞兜底。

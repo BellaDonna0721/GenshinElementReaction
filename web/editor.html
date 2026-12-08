@@ -116,6 +116,11 @@
       border: 2px solid #444;
       border-radius: 4px;
       cursor: crosshair;
+      /* 世界 1600×900：窗口不足时等比缩小，避免撑破编辑器左右分栏 */
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      max-height: 100%;
     }
 
     /* ===== 右侧属性面板 ===== */
@@ -290,7 +295,7 @@
 
     <!-- 画布 -->
     <div class="canvas-wrap">
-      <canvas id="editorCanvas" width="1000" height="700"></canvas>
+      <canvas id="editorCanvas" width="1600" height="900"></canvas>
     </div>
 
     <!-- 右侧面板 -->
