@@ -222,21 +222,15 @@ int wasm_get_hit_fx_count() {
     return q ? static_cast<int>(q->items.size()) : 0;
 }
 
-// 函数功能：按 preset_id 生成敌人（0=Pyro 火丘丘，1=Hydro 水史莱姆，2=Cryo 冰大怪，3=Boss）
+// 函数功能：按 preset_id 生成敌人（映射见 get_enemy_preset；0=火史莱姆 1=水史莱姆 2=冰史莱姆 3=大型雷史莱姆 4=雷史莱姆 5=风史莱姆 6=岩史莱姆）
 // 参数：preset_id — 敌人预设 ID
 // 参数：x/y — 生成位置
 // 返回值：敌人实体 ID；非法 preset_id 或未初始化返回 INVALID_ENTITY
 EMSCRIPTEN_KEEPALIVE
 int wasm_spawn_enemy(int preset_id, float x, float y) {
     if (!g_world) return static_cast<int>(INVALID_ENTITY);
-    const EnemyPreset* preset = nullptr;
-    switch (preset_id) {
-        case 0: preset = &ENEMY_PYRO;  break;
-        case 1: preset = &ENEMY_HYDRO; break;
-        case 2: preset = &ENEMY_CRYO;  break;
-        case 3: preset = &ENEMY_BOSS;  break;
-        default: return static_cast<int>(INVALID_ENTITY);
-    }
+    const EnemyPreset* preset = get_enemy_preset(preset_id);
+    if (!preset) return static_cast<int>(INVALID_ENTITY);
     Entity e = g_enemy_manager.spawn(*g_world, *preset, x, y);
     return static_cast<int>(e);
 }

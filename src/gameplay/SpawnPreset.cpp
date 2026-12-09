@@ -20,6 +20,22 @@
 #include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
 
+// 函数功能：按 preset_id 取敌人预设（levels.json / 编辑器 / wasm 共用的唯一映射真源）
+// 参数：preset_id — 敌人预设 ID
+// 返回值：对应预设指针；未知 preset_id 返回 nullptr
+const EnemyPreset* get_enemy_preset(int preset_id) {
+    switch (preset_id) {
+        case 0: return &ENEMY_PYRO;     // 火史莱姆
+        case 1: return &ENEMY_HYDRO;    // 水史莱姆
+        case 2: return &ENEMY_CRYO;     // 冰史莱姆
+        case 3: return &ENEMY_BOSS;     // 大型雷史莱姆（Boss）
+        case 4: return &ENEMY_ELECTRO;  // 雷史莱姆
+        case 5: return &ENEMY_ANEMO;    // 风史莱姆
+        case 6: return &ENEMY_GEO;      // 岩史莱姆
+        default: return nullptr;
+    }
+}
+
 // 函数功能：生成玩家实体（标准配置，目前没有玩家变体）
 // 参数：world — 世界
 // 参数：x/y — 生成位置
@@ -123,8 +139,11 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     world.add_component<Velocity>(e, vel);
 
     // 3. 元素状态（从 preset.element + preset.strength 统一查表：×0.8 八折、duration、decay_rate 全是原神模型）
+    // Anemo / Geo 不可附着，因此不产生初始光环（风/岩史莱姆无自附着元素）
     ElementStatus elem;
-    attach_element(elem, preset.element, preset.strength);
+    if (is_attachable_element(preset.element)) {
+        attach_element(elem, preset.element, preset.strength);
+    }
     elem.frozen.can_freeze = preset.can_be_frozen;  // 冻结免疫配置
     world.add_component<ElementStatus>(e, elem);
 
@@ -165,6 +184,7 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     // 8. AI 公共数据（参数来自预设，attack_cooldown 已抽成独立 AttackCooldown 组件）
     EnemyAI ai;
     ai.ai_type       = preset.ai_type;
+    ai.preset_id     = preset.preset_id;                      // 预设编号，供血条显示类型名
     ai.element_type  = static_cast<uint8_t>(preset.element);  // 敌人本体元素类型，用于血条显示与贴图选择
     ai.alert_radius   = preset.alert_radius;
     ai.attack_radius  = preset.attack_radius;

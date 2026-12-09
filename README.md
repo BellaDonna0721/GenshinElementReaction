@@ -166,7 +166,7 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 | 护盾扩容 | 护盾层数上限 +1 |
 | 元素精通 | 元素精通 +5 |
 
-- 敌人预设：`0` 火丘丘（Pyro/Weak）、`1` 水史莱姆（Hydro/Weak）、`2` 冰大怪（Cryo/Medium）、`3` Boss（Electro/Medium，A* 追击 + 远程射击）。
+- 敌人预设：`0` 火史莱姆（Pyro/Weak）、`1` 水史莱姆（Hydro/Weak）、`2` 冰史莱姆（Cryo/Medium）、`3` 大型雷史莱姆（Boss，Electro/Medium，A* 追击 + 远程射击）、`4` 雷史莱姆（Electro/Weak）、`5` 风史莱姆（Anemo/Weak，无自附着元素）、`6` 岩史莱姆（Geo/Weak，无自附着元素）。
 - 岩结晶会掉落护盾晶片，拾取后增加护盾层数；护盾优先抵挡伤害。
 
 ## 目录结构

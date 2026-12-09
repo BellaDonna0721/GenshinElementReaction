@@ -270,7 +270,7 @@ function readHealthBars(): HealthBarInfo[] {
       y:     f32[(base + 4)  / 4],
       width: f32[(base + 8)  / 4],
       ratio: heap[base + 12],
-      element_type: heap[base + 13],
+      preset_id: heap[base + 13],
     });
   }
   return result;

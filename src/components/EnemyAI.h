@@ -16,6 +16,7 @@ enum class AIType : uint8_t {
 struct EnemyAI {
     // —— 配置段（真源：EnemyPreset）——
     AIType   ai_type        = AIType::RandomPatrol;  // AI 行为类型（生成时决定挂载哪个行为组件，运行时只读）
+    uint8_t  preset_id      = 0;       // 敌人预设 ID（EnemyPreset::preset_id，血条显示类型名用）
     uint8_t element_type    = 0;       // 敌人本体元素类型（ElementType 值，血条显示 / 贴图选择用）
     float   alert_radius    = 180.0f;  // 警戒/探测范围（像素）
     float   attack_radius   = 36.0f;   // 攻击范围（像素，接触伤害）

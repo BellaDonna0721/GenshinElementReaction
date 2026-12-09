@@ -4,7 +4,7 @@
 #include <vector>
 
 // LevelLoader —— 关卡数据的解析、存储与访问：wasm_load_levels 传入 JSON，解析结果存入全局列表供 LevelSystem 读取。
-// preset_id 约定：0=Pyro 火丘丘，1=Hydro 水史莱姆，2=Cryo 冰大怪，3=Boss（高血量/大体型/高攻击）。
+// preset_id 约定：0=火史莱姆，1=水史莱姆，2=冰史莱姆，3=大型雷史莱姆（Boss，高血量/大体型/高攻击），4=雷史莱姆，5=风史莱姆，6=岩史莱姆。
 
 // 函数功能：从 JSON 字符串解析关卡列表（归一化坐标换算为像素）
 // 参数：text — 关卡 JSON 文本

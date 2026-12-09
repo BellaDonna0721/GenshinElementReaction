@@ -33,7 +33,7 @@ struct HealthBarInfo {
     float   x, y;       // 血条中心坐标（TS 侧据此定位，通常在实体头顶）
     float   width;      // 血条总宽度（像素）
     uint8_t ratio;      // 当前血量比例 0~255 线性对应 0%~100%
-    uint8_t element_type; // 敌人本体元素类型（ElementType 值，临时用于血条显示类型名）
+    uint8_t preset_id;  // 敌人预设 ID（EnemyPreset::preset_id，临时用于血条显示类型名）
 };
 
 extern std::vector<HealthBarInfo> g_health_bars;

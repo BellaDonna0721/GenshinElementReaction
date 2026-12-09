@@ -17,19 +17,6 @@
 #include "../utils/Random.h"
 #include <algorithm>
 
-// 函数功能：按 preset_id 取敌人预设（与 wasm_spawn_enemy 的映射一致）。
-// 参数：preset_id — 预设编号
-// 返回值：预设指针；未知编号返回 nullptr
-static const EnemyPreset* get_preset_by_id(int preset_id) {
-    switch (preset_id) {
-        case 0: return &ENEMY_PYRO;
-        case 1: return &ENEMY_HYDRO;
-        case 2: return &ENEMY_CRYO;
-        case 3: return &ENEMY_BOSS;
-        default: return nullptr;
-    }
-}
-
 // 函数功能：由 gs->level 推导关卡索引（0-based），作为所有关卡索引的唯一来源。
 // 参数：world — ECS 世界
 // 返回值：levels 数组下标
@@ -185,7 +172,7 @@ void LevelSystem::start_wave(World& world) {
     // 一次性刷出本波所有敌人（每个 spawn 位置固定一只）
     const WaveConfig& wave = cfg.waves[gs->wave_index];
     for (const auto& sp : wave.spawns) {
-        const EnemyPreset* preset = get_preset_by_id(sp.preset_id);
+        const EnemyPreset* preset = get_enemy_preset(sp.preset_id);
         if (preset) {
             g_enemy_manager.spawn(world, *preset, sp.x, sp.y);
         }

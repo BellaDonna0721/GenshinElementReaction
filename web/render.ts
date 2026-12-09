@@ -325,7 +325,7 @@ export class Renderer {
       ctx.strokeRect(bx, by, bar.width, barH);
 
       // 临时：血条上方显示敌人类型名（后续替换素材后移除）
-      const typeName = this.getEnemyTypeName(bar.element_type);
+      const typeName = this.getEnemyTypeName(bar.preset_id);
       if (typeName) {
         ctx.font = '11px sans-serif';
         ctx.textAlign = 'center';
@@ -339,17 +339,18 @@ export class Renderer {
     }
   }
 
-  // 函数功能：敌人类型 ID → 中文名（临时，替换素材后移除）
-  // 参数：typeId — ElementType 值
-  // 返回值：中文名，未知类型返回空串
-  private getEnemyTypeName(typeId: number): string {
-    switch (typeId) {
-      case 1: return '火史莱姆';   // Pyro
-      case 2: return '水史莱姆';   // Hydro
-      case 3: return '雷Boss';     // Electro
-      case 4: return '冰史莱姆';   // Cryo
-      case 5: return '风史莱姆';   // Anemo
-      case 6: return '岩史莱姆';   // Geo
+  // 函数功能：敌人预设 ID → 中文名（临时，替换素材后移除）
+  // 参数：presetId — EnemyPreset::preset_id
+  // 返回值：中文名，未知预设返回空串
+  private getEnemyTypeName(presetId: number): string {
+    switch (presetId) {
+      case 0: return '火史莱姆';
+      case 1: return '水史莱姆';
+      case 2: return '冰史莱姆';
+      case 3: return '大型雷史莱姆';
+      case 4: return '雷史莱姆';
+      case 5: return '风史莱姆';
+      case 6: return '岩史莱姆';
       default: return '';
     }
   }

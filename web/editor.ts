@@ -14,19 +14,25 @@ const GRID_SIZE = PATH_CELL_SIZE; // 网格辅助线间距（像素）
 
 // preset_id → 颜色（与 SpawnPreset 中 EnemyPreset.element 对应）
 const PRESET_COLORS: Record<number, string> = {
-  0: '#EF7938', // Pyro 火
-  1: '#4CC2F1', // Hydro 水
-  2: '#9FD6E0', // Cryo 冰
-  3: '#AF8CF0', // Boss 雷
+  0: '#EF7938', // 火史莱姆 Pyro
+  1: '#4CC2F1', // 水史莱姆 Hydro
+  2: '#9FD6E0', // 冰史莱姆 Cryo
+  3: '#AF8CF0', // 大型雷史莱姆 Boss Electro
+  4: '#AF8CF0', // 雷史莱姆 Electro
+  5: '#75D2B2', // 风史莱姆 Anemo
+  6: '#FAB632', // 岩史莱姆 Geo
 };
 const PRESET_NAMES: Record<number, string> = {
-  0: '火',
-  1: '水',
-  2: '冰',
-  3: 'Boss',
+  0: '火史莱姆',
+  1: '水史莱姆',
+  2: '冰史莱姆',
+  3: '大型雷史莱姆',
+  4: '雷史莱姆',
+  5: '风史莱姆',
+  6: '岩史莱姆',
 };
 const PRESET_RADIUS: Record<number, number> = {
-  0: 20, 1: 20, 2: 22, 3: 36,
+  0: 20, 1: 20, 2: 22, 3: 36, 4: 20, 5: 20, 6: 20,
 };
 
 // 数据类型（与 levels.json 对齐）
@@ -716,10 +722,13 @@ function updateSelProps(): void {
     html = `
       <div class="prop-row"><label>preset_id</label>
         <select data-field="preset_id">
-          <option value="0" ${sp.preset_id === 0 ? 'selected' : ''}>火</option>
-          <option value="1" ${sp.preset_id === 1 ? 'selected' : ''}>水</option>
-          <option value="2" ${sp.preset_id === 2 ? 'selected' : ''}>冰</option>
-          <option value="3" ${sp.preset_id === 3 ? 'selected' : ''}>Boss</option>
+          <option value="0" ${sp.preset_id === 0 ? 'selected' : ''}>火史莱姆</option>
+          <option value="1" ${sp.preset_id === 1 ? 'selected' : ''}>水史莱姆</option>
+          <option value="2" ${sp.preset_id === 2 ? 'selected' : ''}>冰史莱姆</option>
+          <option value="4" ${sp.preset_id === 4 ? 'selected' : ''}>雷史莱姆</option>
+          <option value="5" ${sp.preset_id === 5 ? 'selected' : ''}>风史莱姆</option>
+          <option value="6" ${sp.preset_id === 6 ? 'selected' : ''}>岩史莱姆</option>
+          <option value="3" ${sp.preset_id === 3 ? 'selected' : ''}>大型雷史莱姆</option>
         </select>
       </div>
       <div class="prop-row"><label>x</label><input type="number" step="0.01" min="0" max="1" data-field="x" value="${sp.x}"></div>
