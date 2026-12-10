@@ -3,6 +3,7 @@
 #include "../components/Velocity.h"
 #include "../components/ElementStatus.h"
 #include "../components/ElementICDStatus.h"
+#include "../components/TransformativeReactionICDStatus.h"
 #include "../components/Resistance.h"
 #include "../components/RenderInfo.h"
 #include "../components/FacingDirection.h"
@@ -64,6 +65,10 @@ Entity spawn_player(World& world, float x, float y) {
     // 3b. 元素附着 ICD（玩家自身也带，因为规则⑤要求 ICD 对所有 ElementStatus 实体生效）
     ElementICDStatus icd;
     world.add_component<ElementICDStatus>(e, icd);
+
+    // 3c. 剧变反应伤害 ICD（0.5s 内 超载/感电 1 次、超导/扩散 2 次）
+    TransformativeReactionICDStatus reaction_icd;
+    world.add_component<TransformativeReactionICDStatus>(e, reaction_icd);
 
     // 玩家运行时战斗属性（当前生效值）：由只读配置 base 初始化；buff 直接改写这些字段，死亡重开时从 base 写回。
     PlayerStats ps;
@@ -151,7 +156,11 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     ElementICDStatus icd;
     world.add_component<ElementICDStatus>(e, icd);
 
-    // 3c. 元素抗性（本项目怪物统一按史莱姆模型：自身元素 70%，其余元素 10%）
+    // 3c. 剧变反应伤害 ICD（每个敌人独立一套 0.5s 窗口）
+    TransformativeReactionICDStatus reaction_icd;
+    world.add_component<TransformativeReactionICDStatus>(e, reaction_icd);
+
+    // 3d. 元素抗性（本项目怪物统一按史莱姆模型：自身元素 70%，其余元素 10%）
     Resistance resist = make_resistance_for_enemy(preset.element);
     world.add_component<Resistance>(e, resist);
 

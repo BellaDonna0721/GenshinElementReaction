@@ -1,0 +1,31 @@
+#pragma once
+#include <vector>
+#include "../../core/Entity.h"
+#include "../../utils/ElementType.h"
+
+// =====================================================================
+//  ReactionEventQueue —— 全局元素反应事件队列（单例组件，挂 Entity 0）
+//
+//  设计动机：
+//    反应事实（"谁身上发生了什么反应"）过去写在 ElementStatus::pending_reaction_mask
+//    里，让光环组件兼任事件缓冲，且无法携带伤害/晶片等额外信息。
+//    现在统一成事件队列：
+//      · ElementReactionSystem 只负责"记录发生了什么"
+//      · OutputSystem 折叠成位掩码写 RenderCommand（飘字）
+//      · 后续可扩展：统计、成就、音效、杰片提示等
+//
+//  写入方：ElementReactionSystem
+//  消费方：OutputSystem（帧末清空，与 HitEventQueue 同生命周期）
+// =====================================================================
+struct ReactionEventQueue {
+    // 子结构：单条反应事件（内聚在本队列中，非独立组件）
+    struct ReactionEvent {
+        Entity       target          = INVALID_ENTITY;      // 发生反应的目标
+        ReactionType type            = ReactionType::None;  // 反应类型
+        ElementType  damage_element  = ElementType::None;   // 该反应伤害的元素（无伤害则 None）
+        float        amount          = 0.0f;                // 本次反应伤害（被 ICD 拦截则为 0）
+        ElementType  shard_element   = ElementType::None;   // 结晶产出的晶片元素（非结晶则 None）
+    };
+
+    std::vector<ReactionEvent> events;
+};

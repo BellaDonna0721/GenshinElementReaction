@@ -13,6 +13,7 @@
 #include "../components/singletonComponents/GameState.h"
 #include "../components/singletonComponents/HitEventQueue.h"
 #include "../components/singletonComponents/HitFxQueue.h"
+#include "../components/singletonComponents/ReactionEventQueue.h"
 #include "../utils/ElementColor.h"
 #include "../gameplay/BulletPool.h"
 #include <cmath>
@@ -70,6 +71,9 @@ void OutputSystem::update(World& world, float dt) {
     // 帧首清空上一帧命中特效（由本系统写入，wasm_api 直接读取组件 vector）
     HitFxQueue* fx_queue = world.get_component<HitFxQueue>(0);
     if (fx_queue) fx_queue->items.clear();
+
+    // 本帧元素反应事件（ElementReactionSystem 写入，本系统折叠成飘字位掩码后清空）
+    ReactionEventQueue* reaction_queue = world.get_component<ReactionEventQueue>(0);
 
     for (auto e : world.query<Transform, RenderInfo, IdentityTag>()) {
         auto* t  = world.get_component<Transform>(e);
@@ -159,12 +163,19 @@ void OutputSystem::update(World& world, float dt) {
                     }
                 }
 
-                // 消费本帧所有已标记的反应脉冲（uint16 位掩码）
-                // 拆成低 8 位 + 高 8 位写入 RenderCommand 两个字节，TS 侧拼成完整掩码
-                uint16_t mask = elem->consume_reactions();
-                if (mask != 0) {
-                    cmd.reaction_mask_lo = static_cast<uint8_t>(mask & 0xFF);
-                    cmd.reaction_mask_hi = static_cast<uint8_t>((mask >> 8) & 0xFF);
+                // 本帧反应事件 → 折叠成 uint16 位掩码写 RenderCommand（位下标 = ReactionType）
+                // 拆成低 8 位 + 高 8 位，TS 侧拼成完整掩码；同目标同反应只占一位
+                if (reaction_queue) {
+                    uint16_t mask = 0;
+                    for (const auto& rev : reaction_queue->events) {
+                        if (rev.target != e) continue;
+                        int idx = static_cast<int>(rev.type);
+                        if (idx > 0 && idx < 16) mask |= static_cast<uint16_t>(1u << idx);
+                    }
+                    if (mask != 0) {
+                        cmd.reaction_mask_lo = static_cast<uint8_t>(mask & 0xFF);
+                        cmd.reaction_mask_hi = static_cast<uint8_t>((mask >> 8) & 0xFF);
+                    }
                 }
             }
         }
@@ -272,4 +283,7 @@ void OutputSystem::update(World& world, float dt) {
         }
         hit_queue->events.clear();  // 消费完清空，供下帧 CollisionSystem 重写
     }
+
+    // 反应事件在本系统消费完毕后清空，供下帧 ElementReactionSystem 重写
+    if (reaction_queue) reaction_queue->events.clear();
 }

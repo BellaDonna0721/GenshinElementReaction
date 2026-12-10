@@ -14,6 +14,7 @@
 #include "../components/singletonComponents/GameState.h"
 #include "../gameplay/EnemyManager.h"
 #include "../utils/ElementColor.h"
+#include "../utils/ElementReactionRules.h"
 #include <vector>
 #include <cmath>
 
@@ -162,21 +163,8 @@ void DamageSystem::update(World& world, float dt) {
             dn.r = c.r;
             dn.g = c.g;
             dn.b = c.b;
-            // 剧变反应伤害标记为 1（前端小字号右侧显示）
-            switch (ev.reaction) {
-                case ReactionType::Overload:
-                case ReactionType::ElectroCharged:
-                case ReactionType::Superconduct:
-                case ReactionType::SwirlPyro:
-                case ReactionType::SwirlHydro:
-                case ReactionType::SwirlElectro:
-                case ReactionType::SwirlCryo:
-                    dn.is_transformative = 1;
-                    break;
-                default:
-                    dn.is_transformative = 0;
-                    break;
-            }
+            // 剧变反应伤害标记为 1（前端小字号右侧显示）；分类查 ElementReactionRules 的静态表
+            dn.is_transformative = is_transformative_reaction(ev.reaction) ? 1 : 0;
             num_queue->numbers.push_back(dn);
         }
 

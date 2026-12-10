@@ -113,8 +113,9 @@ export class Renderer {
   private height: number;
 
   // 反应飘字全局缓存（客户端管理渐隐 + 上浮动画）
-  // 每项 { x, y, radius, type, t }：记录飘字生成时的位置，独立于敌人移动
-  private reactionTexts: Array<{ x: number; y: number; radius: number; type: number; t: number }> = [];
+  // 每项 { x, y, radius, type, t, slot }：记录飘字生成时的位置，独立于敌人移动
+  // slot = 同一目标同一帧内的第几条反应（同帧多反应时按 slot 向上错开，避免文字重叠）
+  private reactionTexts: Array<{ x: number; y: number; radius: number; type: number; t: number; slot: number }> = [];
 
   // 伤害飘字缓存（客户端管理渐隐 + 上浮动画）
   // 每项 { x, y, amount, r, g, b, t, is_transformative }：t 为剩余显示时长
@@ -416,14 +417,22 @@ export class Renderer {
 
     for (const [, group] of posGroups) {
       const hasDirect = group.some(d => d.is_transformative === 0);
+      let directIdx = 0;  // 同帧同位置的第几条直伤（多条时逐条向上错开）
+      let transIdx  = 0;  // 同帧同位置的第几条剧变伤害（多条时逐条向上错开）
       for (const dn of group) {
         let offsetX = 0;
+        let offsetY = 0;
         if (dn.is_transformative === 1) {
           // 剧变伤害：若同位置有直伤，偏移到右侧；否则居中
           offsetX = hasDirect ? 26 : 0;
+          offsetY = -transIdx * 13;  // 小字行高 13px（如两段超导/双扩散）
+          transIdx++;
+        } else {
+          offsetY = -directIdx * 17;  // 大字行高 17px
+          directIdx++;
         }
         this.damageNumbers.push({
-          x: dn.x + offsetX, y: dn.y,
+          x: dn.x + offsetX, y: dn.y + offsetY,
           amount: dn.amount,
           r: dn.r, g: dn.g, b: dn.b,
           t: 1.0,
@@ -474,8 +483,9 @@ export class Renderer {
       const name = REACTION_NAMES[it.type] || '';
       if (!name) continue;
       const rise = (1.5 - it.t) * 20;  // 向上飘 20px
+      const stackY = it.slot * 17;     // 同帧多反应逐条向上错开，避免文字重叠
       ctx.globalAlpha = Math.min(1, it.t);
-      ctx.fillText(name, it.x + it.radius + 8, it.y - rise);
+      ctx.fillText(name, it.x + it.radius + 8, it.y - rise - stackY);
     }
     ctx.globalAlpha = 1.0;
   }
@@ -962,9 +972,10 @@ export class Renderer {
     // 反应文字标签：把本帧新反应 push 到全局数组，记录生成时的位置
     // （不依赖敌人当前位置，避免敌人移动导致飘字丢失）
     const mask: number = (reaction_mask_lo & 0xFF) | ((reaction_mask_hi & 0xFF) << 8);
+    let stack = 0;  // 本目标本帧第几条反应飘字（同帧多反应时逐条向上错开）
     for (let i = 1; i <= REACTION_MAX_ID; i++) {
       if ((mask & (1 << i)) !== 0) {
-        this.reactionTexts.push({ x, y, radius, type: i, t: 1.5 });
+        this.reactionTexts.push({ x, y, radius, type: i, t: 1.5, slot: stack++ });
 
         // 感电每次 DoT 跳伤害都会标记一次反应，此处同步叠一道闪电特效（绑定敌人，死亡即停）
         if (i === REACTION_ELECTRO_CHARGED) {

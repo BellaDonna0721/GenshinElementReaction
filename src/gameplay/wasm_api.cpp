@@ -20,6 +20,7 @@
 #include "../components/singletonComponents/DamageNumberQueue.h"
 #include "../components/singletonComponents/HitFxQueue.h"
 #include "../components/singletonComponents/HitEventQueue.h"
+#include "../components/singletonComponents/ReactionEventQueue.h"
 #include "../components/singletonComponents/GameState.h"
 #include "../components/Health.h"
 #include "../components/PlayerStats.h"
@@ -86,6 +87,9 @@ void wasm_init() {
 
         HitEventQueue heq;
         g_world->add_component<HitEventQueue>(0, heq);
+
+        ReactionEventQueue req;
+        g_world->add_component<ReactionEventQueue>(0, req);
 
         GameState gs;
         gs.is_training = true;  // wasm_init 默认是训练模式
