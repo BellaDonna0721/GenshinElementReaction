@@ -248,7 +248,7 @@ export class Renderer {
     for (const c of bullets)   this.drawBullet(ctx, c);
     for (const c of pickups)    this.drawPickup(ctx, c);
     for (const c of enemies)     this.drawEnemy(ctx, c, dt);
-    for (const c of player)      this.drawPlayer(ctx, c);
+    for (const c of player)      this.drawPlayer(ctx, c, playerHpRatio);
 
     // 血条（在实体之上绘制）
     this.drawHealthBars(ctx, healthBars);
@@ -296,6 +296,15 @@ export class Renderer {
     }
   }
 
+  // 函数功能：按血量比例取血条颜色（绿 → 黄 → 红）
+  // 参数：ratio — 血量比例 0~1
+  // 返回值：CSS 颜色字符串
+  private hpBarColor(ratio: number): string {
+    if (ratio > 0.5)  return '#4ade80';  // 绿
+    if (ratio > 0.25) return '#facc15';  // 黄
+    return '#ef4444';                    // 红
+  }
+
   // 函数功能：绘制敌人血条（颜色随比例绿→黄→红）
   // 参数：ctx — 画布上下文
   // 参数：bars — 血条数据
@@ -313,11 +322,7 @@ export class Renderer {
 
       // 前景（血量）
       // 颜色随血量变化：绿 → 黄 → 红
-      let hpColor: string;
-      if (ratio > 0.5)      hpColor = '#4ade80';  // 绿
-      else if (ratio > 0.25) hpColor = '#facc15';  // 黄
-      else                   hpColor = '#ef4444';  // 红
-      ctx.fillStyle = hpColor;
+      ctx.fillStyle = this.hpBarColor(ratio);
       ctx.fillRect(bx, by, bar.width * ratio, barH);
 
       // 边框
@@ -375,11 +380,7 @@ export class Renderer {
     ctx.fillRect(bx, by, barW, barH);
 
     // 血条前景（颜色随血量变化）
-    let hpColor: string;
-    if (ratio > 0.5)       hpColor = '#4ade80';  // 绿
-    else if (ratio > 0.25) hpColor = '#facc15';  // 黄
-    else                   hpColor = '#ef4444';  // 红
-    ctx.fillStyle = hpColor;
+    ctx.fillStyle = this.hpBarColor(ratio);
     ctx.fillRect(bx, by, barW * Math.max(0, ratio), barH);
 
     // 边框
@@ -762,11 +763,36 @@ export class Renderer {
     ctx.fill();
   }
 
+  // 函数功能：绘制玩家头顶跟随血条（暗底 + 血量前景 + 细边框）
+  // 参数：ctx — 画布上下文
+  // 参数：x — 玩家中心 X
+  // 参数：y — 玩家中心 Y
+  // 参数：ratio — 玩家血量比例 0~1
+  // 返回值：无
+  private drawPlayerHeadHpBar(ctx: CanvasRenderingContext2D, x: number, y: number, ratio: number): void {
+    const barW = 48;
+    const barH = 5;
+    const bx = x - barW / 2;
+    // 立绘顶部 = 玩家中心上方半个绘制尺寸（72/2），再留 10px 间隙
+    const by = y - PLAYER_WALK_DRAW_SIZE / 2 - 10;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.fillStyle = this.hpBarColor(ratio);
+    ctx.fillRect(bx, by, barW * Math.max(0, Math.min(1, ratio)), barH);
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, by, barW, barH);
+  }
+
   // 函数功能：绘制玩家（护盾圈 + 贴图/圆形身体 + 朝向三角）
   // 参数：ctx — 画布上下文
   // 参数：cmd — 玩家渲染命令
+  // 参数：hpRatio — 玩家血量比例 0~1（头顶跟随血条使用）
   // 返回值：无
-  private drawPlayer(ctx: CanvasRenderingContext2D, cmd: RenderCommand): void {
+  private drawPlayer(ctx: CanvasRenderingContext2D, cmd: RenderCommand, hpRatio: number): void {
     const { x, y, radius, r, g, b, a, facing_dx, facing_dy, bullet_strength } = cmd;
 
     // 护盾圆圈：bullet_strength 复用为护盾层数（0=无，1~5=层数）
@@ -855,6 +881,9 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+
+    // 头顶跟随血条：坐标取自玩家自身渲染命令，随移动实时跟随
+    this.drawPlayerHeadHpBar(ctx, x, y, hpRatio);
   }
 
   // 函数功能：绘制敌人（身体 + 内外元素光环 + 元素量条 + 反应飘字入队）
@@ -927,46 +956,50 @@ export class Renderer {
     }
 
     // 元素量条（显示 1~2 段，两段时并排）
-    const barW = radius * 2.2;
-    const barH = 5;
-    const barX = x - barW / 2;
-    const barY = y + radius + 10;
+    // 无有效附着（或量条已耗尽）时不绘制，避免残留一条空的黑色底条；
+    // 冻结期间照常显示：内圈是冻元素，进度条即冻结剩余时间，条消失即解冻
+    const has1 = element1_type !== 0 && g1 > 0;
+    const has2 = element2_type !== 0 && g2 > 0;
+    if (has1 || has2) {
+      const barW = radius * 2.2;
+      const barH = 5;
+      const barX = x - barW / 2;
+      const barY = y + radius + 10;
 
-    ctx.fillStyle = '#222';
-    ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = '#222';
+      ctx.fillRect(barX, barY, barW, barH);
 
-    const has1 = element1_type !== 0;
-    const has2 = element2_type !== 0;
-    if (has1 && !has2) {
-      // 单元素 → 完整长度（冻结时内圈是冻元素，用更亮的蓝色）
-      const color = isFrozen ? FROZEN_COLOR : (ELEMENT_COLORS[element1_type] || '#888');
-      ctx.fillStyle = color;
-      ctx.fillRect(barX, barY, barW * g1, barH);
-      ctx.fillStyle = color;
-      ctx.font = 'bold 10px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(isFrozen ? '冻' : (ELEMENT_NAMES[element1_type] || ''), barX, barY - 1);
-    } else if (has1 && has2) {
-      // 双元素 → 左半显示 slot0，右半显示 slot1（冻结时 slot0 是冻元素）
-      const color1 = isFrozen ? FROZEN_COLOR : (ELEMENT_COLORS[element1_type] || '#888');
-      const color2 = ELEMENT_COLORS[element2_type] || '#888';
-      ctx.fillStyle = color1;
-      ctx.fillRect(barX, barY, (barW / 2) * g1, barH);
-      ctx.fillStyle = color2;
-      ctx.fillRect(barX + barW / 2, barY, (barW / 2) * g2, barH);
-      // 元素名：左名、右名
-      ctx.font = 'bold 10px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = color1;
-      ctx.fillText(isFrozen ? '冻' : (ELEMENT_NAMES[element1_type] || ''), barX, barY - 1);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = color2;
-      ctx.fillText(ELEMENT_NAMES[element2_type] || '', barX + barW, barY - 1);
-    } else if (has2 && !has1) {
-      // 理论上不会出现（写 slot 时先写 0 再写 1），兜底
-      const color = ELEMENT_COLORS[element2_type] || '#888';
-      ctx.fillStyle = color;
-      ctx.fillRect(barX, barY, barW * g2, barH);
+      if (has1 && !has2) {
+        // 单元素 → 完整长度（冻结时内圈是冻元素，用更亮的蓝色）
+        const color = isFrozen ? FROZEN_COLOR : (ELEMENT_COLORS[element1_type] || '#888');
+        ctx.fillStyle = color;
+        ctx.fillRect(barX, barY, barW * g1, barH);
+        ctx.fillStyle = color;
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(isFrozen ? '冻' : (ELEMENT_NAMES[element1_type] || ''), barX, barY - 1);
+      } else if (has1 && has2) {
+        // 双元素 → 左半显示 slot0，右半显示 slot1（冻结时 slot0 是冻元素）
+        const color1 = isFrozen ? FROZEN_COLOR : (ELEMENT_COLORS[element1_type] || '#888');
+        const color2 = ELEMENT_COLORS[element2_type] || '#888';
+        ctx.fillStyle = color1;
+        ctx.fillRect(barX, barY, (barW / 2) * g1, barH);
+        ctx.fillStyle = color2;
+        ctx.fillRect(barX + barW / 2, barY, (barW / 2) * g2, barH);
+        // 元素名：左名、右名
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = color1;
+        ctx.fillText(isFrozen ? '冻' : (ELEMENT_NAMES[element1_type] || ''), barX, barY - 1);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = color2;
+        ctx.fillText(ELEMENT_NAMES[element2_type] || '', barX + barW, barY - 1);
+      } else {
+        // has2 && !has1：理论上不会出现（写 slot 时先写 0 再写 1），兜底
+        const color = ELEMENT_COLORS[element2_type] || '#888';
+        ctx.fillStyle = color;
+        ctx.fillRect(barX, barY, barW * g2, barH);
+      }
     }
 
     // 反应文字标签：把本帧新反应 push 到全局数组，记录生成时的位置
