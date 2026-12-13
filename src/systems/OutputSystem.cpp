@@ -284,6 +284,32 @@ void OutputSystem::update(World& world, float dt) {
         hit_queue->events.clear();  // 消费完清空，供下帧 CollisionSystem 重写
     }
 
+    // 扩散范围环：ElementReactionSystem 写入爆点，这里转成客户端像素环特效事件。
+    // scale 传伤害半径（/20），dir_x 传传播半径（/20）；水扩散伤害半径为 0，只画传播圈。
+    if (reaction_queue && fx_queue) {
+        for (const auto& sfx : reaction_queue->swirl_fx) {
+            Transform* ct = world.get_component<Transform>(sfx.center);
+            if (!ct) continue;
+
+            HitFxQueue::HitFx fx;
+            fx.x = ct->x;
+            fx.y = ct->y;
+            ElementColor ec = get_element_color(sfx.element);
+            fx.r = ec.r;
+            fx.g = ec.g;
+            fx.b = ec.b;
+            fx.hit_type = 2;  // 扩散范围环
+            fx.scale = sfx.damage_radius / 20.0f;
+            fx.dir_x = sfx.spread_radius / 20.0f;
+            fx.dir_y = 0.0f;
+            fx.element = static_cast<uint8_t>(sfx.element);
+            fx_queue->items.push_back(fx);
+        }
+    }
+
     // 反应事件在本系统消费完毕后清空，供下帧 ElementReactionSystem 重写
-    if (reaction_queue) reaction_queue->events.clear();
+    if (reaction_queue) {
+        reaction_queue->events.clear();
+        reaction_queue->swirl_fx.clear();
+    }
 }

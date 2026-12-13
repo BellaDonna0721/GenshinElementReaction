@@ -11,6 +11,7 @@
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/DamageNumberQueue.h"
 #include "../components/singletonComponents/HitEventQueue.h"
+#include "../components/singletonComponents/ReactionEventQueue.h"
 #include "../components/singletonComponents/GameState.h"
 #include "../gameplay/EnemyManager.h"
 #include "../utils/ElementColor.h"
@@ -95,7 +96,25 @@ void DamageSystem::update(World& world, float dt) {
         }
     }
 
-    if (queue->events.empty()) return;
+    // 周围目标的扩散减抗必须等本帧所有伤害结算完再提交；水扩散没有伤害事件时也要生效。
+    auto submit_post_damage_shreds = [&]() {
+        auto* reaction_queue = world.get_component<ReactionEventQueue>(0);
+        if (!reaction_queue) return;
+        for (const auto& pending : reaction_queue->post_damage_shreds) {
+            if (!world.is_alive(pending.target)) continue;
+            Resistance* resist = world.get_component<Resistance>(pending.target);
+            if (!resist) continue;
+            resistance_apply_shred(*resist, pending.element,
+                                   ResistanceConfig::SWIRL_SHRED_AMOUNT,
+                                   ResistanceConfig::SWIRL_SHRED_DURATION);
+        }
+        reaction_queue->post_damage_shreds.clear();
+    };
+
+    if (queue->events.empty()) {
+        submit_post_damage_shreds();
+        return;
+    }
 
     for (const auto& ev : queue->events) {
         if (!world.is_alive(ev.target)) continue;
@@ -139,8 +158,8 @@ void DamageSystem::update(World& world, float dt) {
             continue;
         }
 
-        // 抗性乘区：按目标对该伤害元素的当前有效抗性结算。
-        // 扩散减抗由 ElementReactionSystem 在本帧更早施加，因此中心目标的本次扩散伤害会吃到减抗。
+        // 中心目标的扩散减抗已在反应结算前施加；周围目标的减抗在本循环结束后才提交，
+        // 因此周围目标的本次范围扩散及二次反应伤害仍使用旧抗性。
         const Resistance* resist = world.get_component<Resistance>(ev.target);
         float final_damage = ev.amount * compute_resistance_multiplier(resist, ev.element);
 
@@ -183,6 +202,7 @@ void DamageSystem::update(World& world, float dt) {
 
     // 帧末统一销毁死亡敌人
     queue->events.clear();
+    submit_post_damage_shreds();
 
     for (Entity e : dead_enemies) {
         // 击杀加分

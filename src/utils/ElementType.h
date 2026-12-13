@@ -54,27 +54,28 @@ struct ElementStrengthParams {
     float decay_rate;          // 每秒衰减速率 = actual_gauge / duration
 };
 
-// 根据强度等级查参数
-inline ElementStrengthParams get_element_strength_params(ElementStrength s) {
+// 函数功能：按任意理论元素量生成常规附着参数（含 20% 附着税与时长模型）。
+// 参数：theoretical_gauge — 未扣附着税的理论元素量（GU）
+// 返回值：实际初始量、持续时间与衰减速率；非正数返回空参数
+inline ElementStrengthParams get_params_by_gauge(float theoretical_gauge) {
     ElementStrengthParams p = {};
+    if (theoretical_gauge <= 0.0f) return p;
+    p.theoretical_gauge = theoretical_gauge;
+    p.actual_gauge      = theoretical_gauge * 0.8f;
+    p.duration          = 7.0f + 2.5f * theoretical_gauge;
+    p.decay_rate        = p.actual_gauge / p.duration;
+    return p;
+}
+
+// 函数功能：根据强度等级查参数。
+// 参数：s — 元素强度档位
+// 返回值：对应的附着参数；非法档位返回空参数
+inline ElementStrengthParams get_element_strength_params(ElementStrength s) {
     switch (s) {
-        case ElementStrength::Weak:
-            p.theoretical_gauge = 1.0f;  p.actual_gauge = 0.8f;
-            p.duration = 9.5f;   p.decay_rate = p.actual_gauge / p.duration;
-            return p;
-        case ElementStrength::Medium:
-            p.theoretical_gauge = 1.5f;  p.actual_gauge = 1.2f;
-            p.duration = 10.75f; p.decay_rate = p.actual_gauge / p.duration;
-            return p;
-        case ElementStrength::Strong:
-            p.theoretical_gauge = 2.0f;  p.actual_gauge = 1.6f;
-            p.duration = 12.0f;  p.decay_rate = p.actual_gauge / p.duration;
-            return p;
-        case ElementStrength::ExtraStrong:
-            p.theoretical_gauge = 4.0f;  p.actual_gauge = 3.2f;
-            p.duration = 17.0f;  p.decay_rate = p.actual_gauge / p.duration;
-            return p;
-        default:
-            return p;
+        case ElementStrength::Weak:        return get_params_by_gauge(1.0f);
+        case ElementStrength::Medium:      return get_params_by_gauge(1.5f);
+        case ElementStrength::Strong:      return get_params_by_gauge(2.0f);
+        case ElementStrength::ExtraStrong: return get_params_by_gauge(4.0f);
+        default:                           return {};
     }
 }

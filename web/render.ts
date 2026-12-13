@@ -128,6 +128,8 @@ export class Renderer {
   private hitRings: Array<{ x: number; y: number; r: number; g: number; b: number; t: number; maxT: number; scale: number }> = [];
   // 迸溅粒子：小颗粒向四周发散，减速+淡出
   private hitParticles: Array<{ x: number; y: number; vx: number; vy: number; r: number; g: number; b: number; t: number; maxT: number; size: number }> = [];
+  // 扩散范围环：像素块圆环从中心向外扩，外圈=伤害半径，内圈=元素传播半径
+  private swirlRings: Array<{ x: number; y: number; r: number; g: number; b: number; t: number; maxT: number; outerR: number; innerR: number }> = [];
 
   // 子弹拖尾点池（跨帧渐隐，形成流体状拖尾）
   private bulletTrailDots: Array<{ x: number; y: number; r: number; g: number; b: number; t: number; maxT: number; size: number }> = [];
@@ -503,6 +505,17 @@ export class Renderer {
     for (const fx of newFx) {
       const { x, y, r, g, b, hit_type, scale } = fx;
 
+      // 扩散范围环：不生成普通命中闪光/粒子，只登记一个向外扩张的像素圆环
+      if (hit_type === 2) {
+        this.swirlRings.push({
+          x, y, r, g, b,
+          t: 0.55, maxT: 0.55,
+          outerR: scale * 20,      // 伤害半径（水扩散为 0）
+          innerR: fx.dir_x * 20,   // 元素传播半径
+        });
+        continue;
+      }
+
       // 闪光：保留元素色作为打击确认（0.2s），精灵资源未就绪时也负责兜底观感
       this.hitFlashes.push({ x, y, r, g, b, t: 0.20, maxT: 0.20, scale });
 
@@ -536,6 +549,7 @@ export class Renderer {
     // 2) 更新所有活跃特效（扣减寿命、粒子位移+减速）
     this.hitFlashes = this.hitFlashes.map(f => ({ ...f, t: f.t - dtFrame })).filter(f => f.t > 0);
     this.hitRings   = this.hitRings.map(f => ({ ...f, t: f.t - dtFrame })).filter(f => f.t > 0);
+    this.swirlRings = this.swirlRings.map(f => ({ ...f, t: f.t - dtFrame })).filter(f => f.t > 0);
     this.hitParticles = this.hitParticles
       .map(p => ({
         ...p,
@@ -583,6 +597,15 @@ export class Renderer {
       ctx.stroke();
     }
 
+    // 扩散范围环：像素块圆环从中心向外扩；外圈=伤害范围，内圈=元素传播范围
+    for (const f of this.swirlRings) {
+      const prog = 1 - f.t / f.maxT;              // 0→1
+      const ease = 1 - Math.pow(1 - prog, 3);     // 先快后慢
+      const alpha = Math.min(1, (1 - prog) * 1.8) * 0.9;
+      if (f.outerR > 0) this.drawPixelRing(ctx, f.x, f.y, ease * f.outerR, f.r, f.g, f.b, alpha, 3);
+      if (f.innerR > 0) this.drawPixelRing(ctx, f.x, f.y, ease * f.innerR, f.r, f.g, f.b, alpha * 0.5, 2);
+    }
+
     // 迸溅粒子：小圆点，随寿命淡出
     for (const p of this.hitParticles) {
       const alpha = Math.min(1, p.t / p.maxT * 1.5);
@@ -593,6 +616,28 @@ export class Renderer {
     }
 
     ctx.restore();
+  }
+
+  // 函数功能：用像素方块拼出圆环，半径量化到 4px 以保持像素风硬边。
+  // 参数：ctx — 画布上下文
+  // 参数：cx, cy — 圆心坐标
+  // 参数：radius — 当前半径
+  // 参数：r, g, b — 元素颜色
+  // 参数：alpha — 整体透明度
+  // 参数：size — 单个像素块边长
+  // 返回值：无
+  private drawPixelRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number,
+                        r: number, g: number, b: number, alpha: number, size: number): void {
+    if (radius <= 2 || alpha <= 0) return;
+    const rr = Math.max(4, Math.floor(radius / 4) * 4);   // 阶梯式外扩
+    const seg = Math.max(24, Math.floor((Math.PI * 2 * rr) / 4));
+    ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+    for (let i = 0; i < seg; i++) {
+      const a = (Math.PI * 2 * i) / seg;
+      const px = Math.round(cx + Math.cos(a) * rr);
+      const py = Math.round(cy + Math.sin(a) * rr);
+      ctx.fillRect(px - (size >> 1), py - (size >> 1), size, size);
+    }
   }
 
   // 函数功能：绘制像素史莱姆循环动画（按元素染色、底部锚定、身体中心对齐实体中心，冰冻时定格）

@@ -36,7 +36,7 @@ struct ReactionRule {
 
 // 剧变反应基础伤害：以"直伤 10/发、弱敌 50 HP"的手感标定。
 // 原神系数比 超载 2.75 : 感电 2.0 : 超导 1.5 : 扩散 0.6 在项目里被整体压缩，
-// 并对"本项目缺失的机制"做补偿：超导无减物抗、扩散无 AoE/传播 → 两者相对上调。
+// 并对"本项目缺失的机制"做补偿：超导暂无减物抗，因此基础伤害相对上调。
 namespace TransformativeBase {
     constexpr float OVERLOAD        = 8.0f;
     constexpr float ELECTRO_CHARGED = 5.5f;   // 每次结算（1s 一跳）

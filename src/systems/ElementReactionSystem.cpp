@@ -5,6 +5,8 @@
 #include "../components/Resistance.h"
 #include "../components/PlayerStats.h"
 #include "../components/IdentityTag.h"
+#include "../components/Transform.h"
+#include "../components/RenderInfo.h"
 #include "../components/singletonComponents/DamageQueue.h"
 #include "../components/singletonComponents/HitEventQueue.h"
 #include "../components/singletonComponents/ReactionEventQueue.h"
@@ -14,12 +16,29 @@
 
 namespace {
 
+namespace SwirlRange {
+    constexpr float DAMAGE_RADIUS = 108.0f;  // 范围伤害约 3m（1m ≈ 36px）
+    constexpr float SPREAD_RADIUS = 72.0f;  // 元素传播约 2m
+}
+
+// 函数功能：把扩散反应类型映射为被扩散元素。
+// 参数：rt — 反应类型
+// 返回值：火/水/雷/冰；非扩散返回 None
+ElementType swirl_element(ReactionType rt) {
+    switch (rt) {
+        case ReactionType::SwirlPyro:    return ElementType::Pyro;
+        case ReactionType::SwirlHydro:   return ElementType::Hydro;
+        case ReactionType::SwirlElectro: return ElementType::Electro;
+        case ReactionType::SwirlCryo:    return ElementType::Cryo;
+        default:                         return ElementType::None;
+    }
+}
+
 // 函数功能：同元素刷新——量取较大者，衰减速率保持首次附着时的值。
 // 参数：slot — 已有的同元素附着槽
-// 参数：strength — 本次附着强度
+// 参数：p — 本次附着的元素量参数
 // 返回值：无
-void refresh_same_element(ElementStatus::AttachedSlot& slot, ElementStrength strength) {
-    ElementStrengthParams const& p = get_element_strength_params(strength);
+void refresh_same_element(ElementStatus::AttachedSlot& slot, const ElementStrengthParams& p) {
     if (p.actual_gauge > slot.gauge) {
         slot.gauge         = p.actual_gauge;
         slot.initial_gauge = p.actual_gauge;   // UI 基线同步刷新为新量
@@ -42,6 +61,20 @@ void add_frozen_gauge(ElementStatus& elem, float amount) {
 // 返回值：无
 void clear_frozen_if_empty(ElementStatus& elem) {
     if (elem.frozen.gauge <= 0.0f) elem.frozen.clear();
+}
+
+// 函数功能：清理本帧耗尽的附着槽/冻元素，并在水雷共存被打破时复位感电冷却。
+// 参数：elem — 目标光环组件
+// 返回值：无
+void finalize_element_status(ElementStatus& elem) {
+    for (int i = 0; i < 2; ++i) {
+        ElementStatus::AttachedSlot& slot = elem.attached_slots[i];
+        if (slot.type != ElementType::None && slot.gauge <= 0.0f) slot.clear();
+    }
+    clear_frozen_if_empty(elem);
+    if (!elem.find_slot(ElementType::Hydro) || !elem.find_slot(ElementType::Electro)) {
+        elem.electrocharged_cooldown = 0.0f;
+    }
 }
 
 // 函数功能：判断剩余触发元素量是否还够消耗目标元素（双扩散/链式反应的门槛）。
@@ -109,25 +142,30 @@ void ElementReactionSystem::HitContext::record(ReactionType rt, ElementType dama
     reaction_queue->events.push_back(ev);
 }
 
+bool ElementReactionSystem::HitContext::allow_swirl_base_damage(ReactionType rt) {
+    // 藏元素与冻元素可能形成两个扩散源；扩散不做同命中去重，由每元素 ICD 限两段。
+    return reaction_icd == nullptr || transformative_icd_allow(*reaction_icd, rt);
+}
+
 void ElementReactionSystem::HitContext::deal_transformative(ReactionType rt) {
     if (!is_transformative_reaction(rt)) return;
 
     // 扩散：中心目标先减抗，再结算本次扩散伤害（原作时序）
-    if (world) apply_swirl_res_shred(*world, target, rt);
+    const bool is_swirl = swirl_element(rt) != ElementType::None;
+    if (world && is_swirl) apply_swirl_res_shred(*world, target, rt);
 
-    // 同一次命中内，同一剧变反应只结算一次伤害（附着量照常扣、反应事件照常记）：
-    //   · 雷打"冻结+藏冰"：先消耗藏冰、余量再消耗冻元素，两段同为超导 → 只跳一次数字
-    //   · 风打"冻结+藏冰"：藏冰与冻元素同为冰扩散 → 只跳一次数字
-    //   · 风打"冻结+藏水"：水扩散与冰扩散是不同反应 → 各结算一次
-    int idx = static_cast<int>(rt);
-    if (idx > 0 && idx < 16) {
-        uint16_t bit = static_cast<uint16_t>(1u << idx);
-        if (transformative_settled & bit) return;
-        transformative_settled |= bit;
+    // 非扩散反应在同一次命中内只结算一次伤害（藏元素 + 冻元素两段合并）。
+    // 四种扩散分别走独立 ICD，允许 0.5s 内最多两段。
+    if (!is_swirl) {
+        int idx = static_cast<int>(rt);
+        if (idx > 0 && idx < 16) {
+            uint16_t bit = static_cast<uint16_t>(1u << idx);
+            if (transformative_settled & bit) return;
+            transformative_settled |= bit;
+        }
     }
 
-    // 剧变反应伤害 ICD：0.5s 内 超载/感电 1 次、超导/扩散 2 次。
-    // 被拦截时反应照常发生（附着已扣、事件照记），只是不产生伤害。
+    // 剧变反应伤害 ICD：被拦截时反应照常发生（附着已扣、事件照记），只是不产生伤害。
     bool allowed = (reaction_icd == nullptr) || transformative_icd_allow(*reaction_icd, rt);
     float amount = 0.0f;
     if (allowed) {
@@ -334,7 +372,7 @@ ElementReactionSystem::HitInput ElementReactionSystem::read_hit_input(
         input.damage_element = payload->element;  // ICD 只限制附着，不改变本次伤害的元素类型
         if (icd_hit_allowed(icd, payload->element, payload->strength)) {
             input.attach_element = payload->element;
-            input.strength       = payload->strength;
+            input.trigger_params = get_element_strength_params(payload->strength);
         }
     }
     return input;
@@ -344,9 +382,10 @@ ElementReactionSystem::HitInput ElementReactionSystem::read_hit_input(
 void ElementReactionSystem::apply_hit(
     World& world, Entity target, ElementStatus& elem, const HitInput& hit,
     DamageQueue* dq, ReactionEventQueue* rq, TransformativeReactionICDStatus* ricd,
-    float em, float elem_mult) const
+    float em, float elem_mult, std::vector<SwirlBurst>* swirl_bursts) const
 {
-    if (hit.base_damage <= 0.0f) return;
+    const bool is_swirl_base = hit.base_reaction != ReactionType::None;
+    if (hit.base_damage <= 0.0f && hit.attach_element == ElementType::None && !is_swirl_base) return;
 
     HitContext ctx;
     ctx.system            = this;
@@ -360,26 +399,36 @@ void ElementReactionSystem::apply_hit(
     ctx.elem_dmg_mult     = elem_mult;
 
     const ElementType trigger = hit.attach_element;
-    // 后手触发元素量：用 theoretical_gauge（不 ×0.8），全额参与反应
-    // 0.8 附着损耗仅适用于先手附着（attach_element / 同元素刷新）
-    const float trigger_gauge = get_element_strength_params(hit.strength).theoretical_gauge;
-
-    if (elem.frozen.is_frozen && elem.frozen.gauge > 0.0f) {
-        resolve_frozen_target(ctx, trigger, hit.strength, trigger_gauge);
-    } else if (ElementStatus::AttachedSlot* same = elem.find_slot(trigger)) {
-        // 同元素刷新（非共存）：刷新已有槽，绝不能写入第二槽
-        refresh_same_element(*same, hit.strength);
-    } else if (elem.attached_count() == 0) {
-        // 无元素附着 → 直接附着（若可附着）
-        if (is_attachable_element(trigger)) attach_element(elem, trigger, hit.strength);
-    } else {
-        resolve_attached_targets(ctx, trigger, hit.strength, trigger_gauge);
+    // 后手元素量使用 theoretical_gauge（不 ×0.8）；0.8 附着税仅在成为光环时扣除。
+    if (trigger != ElementType::None) {
+        if (elem.frozen.is_frozen && elem.frozen.gauge > 0.0f) {
+            resolve_frozen_target(ctx, trigger, hit.trigger_params, swirl_bursts);
+        } else if (elem.attached_count() == 1 && elem.find_slot(trigger)) {
+            // 单元素同属性：刷新；共存时同属性仍需走反应优先级（如传播水进入水雷感电）
+            refresh_same_element(*elem.find_slot(trigger), hit.trigger_params);
+        } else if (elem.attached_count() == 0) {
+            if (is_attachable_element(trigger)) {
+                attach_element_with_params(elem, trigger, hit.trigger_params);
+            }
+        } else {
+            resolve_attached_targets(ctx, trigger, hit.trigger_params, swirl_bursts);
+        }
     }
 
-    // —— 统一推送一次伤害事件 ——
-    //   无反应：amount = base_damage
-    //   增幅反应：amount = base_damage × 倍率 × elem_dmg_mult
-    if (dq) {
+    if (is_swirl_base) {
+        // 范围扩散基底：增幅直接乘到这段伤害上；剧变二次伤害已由 resolve_* 另行入队。
+        bool allowed = hit.base_damage > 0.0f && ctx.allow_swirl_base_damage(hit.base_reaction);
+        float amount = 0.0f;
+        if (allowed && hit.base_damage > 0.0f) {
+            amount = hit.base_damage * ctx.damage_mult * elem_mult;
+            push_damage(dq, target, amount, hit.damage_element, hit.base_reaction);
+        }
+        ctx.record(hit.base_reaction, hit.damage_element, amount);
+        return;
+    }
+
+    // 普通命中：无反应 amount=base_damage；增幅反应 amount=base_damage×倍率×元素增伤。
+    if (dq && hit.base_damage > 0.0f) {
         float amount = hit.base_damage * ctx.damage_mult;
         if (ctx.damage_reaction != ReactionType::None) amount *= elem_mult;
         push_damage(dq, target, amount, hit.damage_element, ctx.damage_reaction);
@@ -388,12 +437,13 @@ void ElementReactionSystem::apply_hit(
 
 // 冻结目标上的反应结算（藏元素优先，冻元素表现为冰）
 void ElementReactionSystem::resolve_frozen_target(
-    HitContext& ctx, ElementType trigger, ElementStrength strength, float trigger_gauge) const
+    HitContext& ctx, ElementType trigger, const ElementStrengthParams& params,
+    std::vector<SwirlBurst>* swirl_bursts) const
 {
     ElementStatus& elem = *ctx.elem;
     ElementStatus::AttachedSlot* hidden_hydro = elem.find_slot(ElementType::Hydro);
     ElementStatus::AttachedSlot* hidden_cryo  = elem.find_slot(ElementType::Cryo);
-    float remaining = trigger_gauge;
+    float remaining = params.theoretical_gauge;
 
     // —— 水/冰：有对立藏元素 → 1:1 反应生成冻元素（2× 量），后手不残留 ——
     //            无对立藏元素 → 不与冻反应，按藏元素附着/刷新
@@ -409,8 +459,8 @@ void ElementReactionSystem::resolve_frozen_target(
         } else {
             ElementStatus::AttachedSlot* same =
                 (trigger == ElementType::Hydro) ? hidden_hydro : hidden_cryo;
-            if (same) refresh_same_element(*same, strength);
-            else      attach_element(elem, trigger, strength);
+            if (same) refresh_same_element(*same, params);
+            else      attach_element_with_params(elem, trigger, params);
         }
         return;
     }
@@ -457,8 +507,12 @@ void ElementReactionSystem::resolve_frozen_target(
         if (hidden) {
             const ReactionRule* rule = find_rule(ElementType::Anemo, hidden->type);
             if (rule && can_consume(remaining, rule->gauge_cost)) {
+                const float aura_before = hidden->gauge;
+                const float anemo_before = remaining;
                 float consume_target  = std::min(hidden->gauge, remaining * rule->gauge_cost);
                 float consume_trigger = consume_target / rule->gauge_cost;
+                queue_swirl_burst(swirl_bursts, ctx.target, rule->result,
+                                  aura_before, anemo_before);
                 hidden->gauge -= consume_target;
                 if (hidden->gauge <= 0.0f) hidden->clear();
                 remaining -= consume_trigger;
@@ -470,8 +524,9 @@ void ElementReactionSystem::resolve_frozen_target(
         if (frozen_rule && elem.frozen.gauge > 0.0f && can_consume(remaining, frozen_rule->gauge_cost)) {
             float consume_target = std::min(elem.frozen.gauge, remaining * frozen_rule->gauge_cost);
             if (consume_target > 0.0f) {
+                queue_swirl_burst(swirl_bursts, ctx.target, ReactionType::SwirlCryo,
+                                  elem.frozen.gauge, remaining);
                 elem.frozen.gauge -= consume_target;
-                // 冻元素照常被消耗、反应照常记录；藏冰场景的伤害已由上一步结算 → 合并为一段
                 ctx.record(ReactionType::SwirlCryo);
                 ctx.deal_transformative(ReactionType::SwirlCryo);
                 clear_frozen_if_empty(elem);
@@ -500,12 +555,13 @@ void ElementReactionSystem::resolve_frozen_target(
 
 // 普通附着目标上的反应结算（单元素或水雷共存）
 void ElementReactionSystem::resolve_attached_targets(
-    HitContext& ctx, ElementType trigger, ElementStrength strength, float trigger_gauge) const
+    HitContext& ctx, ElementType trigger, const ElementStrengthParams& params,
+    std::vector<SwirlBurst>* swirl_bursts) const
 {
     ElementStatus& elem = *ctx.elem;
     ElementStatus::AttachedSlot* ordered[2] = {nullptr, nullptr};
     int   n         = build_priority_slots(elem, ordered);
-    float remaining = trigger_gauge;
+    float remaining = params.theoretical_gauge;
 
     for (int k = 0; k < n; ++k) {
         ElementStatus::AttachedSlot* slot = ordered[k];
@@ -515,7 +571,12 @@ void ElementReactionSystem::resolve_attached_targets(
 
         // 感电：进入共存态 — 不消耗目标，把待处理元素写入第二槽
         if (rule->kind == ReactionKind::ElectroCharged) {
-            if (elem.find_empty_slot()) attach_element(elem, trigger, strength);
+            // 双槽共存时没有空槽：刷新本次触发元素槽，避免传播的大量元素被直接丢弃。
+            if (ElementStatus::AttachedSlot* same = elem.find_slot(trigger)) {
+                refresh_same_element(*same, params);
+            } else if (elem.find_empty_slot()) {
+                attach_element_with_params(elem, trigger, params);
+            }
             ctx.record(rule->result);
             // 触发瞬间立即产生一段剧变伤害，后续 DoT 每秒再触发
             ctx.deal_transformative(rule->result);
@@ -546,9 +607,16 @@ void ElementReactionSystem::resolve_attached_targets(
         // 普通反应：按规则比例消耗目标
         if (!can_consume(remaining, rule->gauge_cost)) continue;
         ElementType target_type    = slot->type;
+        const float aura_before    = slot->gauge;
+        const float anemo_before   = remaining;
         float       consume_target = std::min(slot->gauge, remaining * rule->gauge_cost);
         float       consume_trigger = consume_target / rule->gauge_cost;
         if (consume_trigger <= 0.0f) continue;
+
+        if (swirl_element(rule->result) != ElementType::None) {
+            queue_swirl_burst(swirl_bursts, ctx.target, rule->result,
+                              aura_before, anemo_before);
+        }
 
         slot->gauge -= consume_target;
         if (slot->gauge <= 0.0f) slot->clear();
@@ -568,6 +636,93 @@ void ElementReactionSystem::resolve_attached_targets(
         ctx.deal_transformative(rule->result);
     }
     // 无规则匹配 / 余量用尽：后手元素不残留，直接丢弃
+}
+
+void ElementReactionSystem::queue_swirl_burst(
+    std::vector<SwirlBurst>* bursts, Entity center, ReactionType rt,
+    float aura_before, float anemo_before) const
+{
+    if (!bursts) return;
+
+    // 盈额：附着量足够承受风的最大消耗，x 取风元素量；
+    // 亏额：附着量不足，x 取反应前剩余附着量（即本次实际消耗量）。
+    const ReactionRule* rule = find_rule(ElementType::Anemo, swirl_element(rt));
+    const float gauge_cost = rule ? rule->gauge_cost : 0.5f;
+    float x = (aura_before >= gauge_cost * anemo_before) ? anemo_before : aura_before;
+    float spread_gauge = 1.25f * x + 0.95f;
+
+    SwirlBurst burst;
+    burst.center       = center;
+    burst.reaction     = rt;
+    burst.spread_gauge = spread_gauge;
+    bursts->push_back(burst);
+}
+
+void ElementReactionSystem::settle_swirl_bursts(
+    World& world, const std::vector<SwirlBurst>& bursts,
+    DamageQueue* dq, ReactionEventQueue* rq, float em, float elem_mult) const
+{
+    if (bursts.empty()) return;
+
+    // 快照：apply_hit 只修改元素组件与队列，不创建/销毁实体。
+    const auto enemies = world.query<Transform, IdentityTag, ElementStatus>();
+    for (const SwirlBurst& burst : bursts) {
+        Transform* center_t = world.get_component<Transform>(burst.center);
+        if (!center_t) continue;
+
+        const ElementType element = swirl_element(burst.reaction);
+        if (element == ElementType::None) continue;
+        const bool hydro = burst.reaction == ReactionType::SwirlHydro;
+
+        // 登记一个扩散爆点：客户端据此画出伤害圈与传播圈，便于观察 AoE 范围。
+        if (rq) {
+            ReactionEventQueue::SwirlBurstFx fx;
+            fx.center        = burst.center;
+            fx.element       = element;
+            fx.damage_radius = hydro ? 0.0f : SwirlRange::DAMAGE_RADIUS;
+            fx.spread_radius = SwirlRange::SPREAD_RADIUS;
+            rq->swirl_fx.push_back(fx);
+        }
+
+        for (Entity target : enemies) {
+            if (target == burst.center || !world.is_alive(target)) continue;
+            IdentityTag* id = world.get_component<IdentityTag>(target);
+            if (!id || id->identity_type != Identity::Enemy) continue;
+
+            Transform* target_t = world.get_component<Transform>(target);
+            if (!target_t) continue;
+            float dx = target_t->x - center_t->x;
+            float dy = target_t->y - center_t->y;
+            float dist_sq = dx * dx + dy * dy;
+            RenderInfo* render = world.get_component<RenderInfo>(target);
+            float radius = render ? render->radius : 0.0f;
+            float damage_limit = SwirlRange::DAMAGE_RADIUS + radius;
+            float spread_limit = SwirlRange::SPREAD_RADIUS + radius;
+            bool in_damage = !hydro && dist_sq <= damage_limit * damage_limit;
+            bool in_spread = dist_sq <= spread_limit * spread_limit;
+            if (!in_damage && !in_spread) continue;
+
+            ElementStatus* elem = world.get_component<ElementStatus>(target);
+            auto* ricd = world.get_component<TransformativeReactionICDStatus>(target);
+            if (!elem) continue;
+
+            HitInput input;
+            input.damage_element = element;
+            input.base_reaction  = burst.reaction;
+            input.trigger_params = get_params_by_gauge(burst.spread_gauge);
+            input.base_damage = transformative_base_damage(burst.reaction, em);
+            if (in_spread) input.attach_element = element;
+            if (hydro) input.base_damage = 0.0f;  // 水扩散只传播与减抗，不伤害周围目标
+            if (rq) {
+                ReactionEventQueue::PendingShred pending;
+                pending.target  = target;
+                pending.element = element;
+                rq->post_damage_shreds.push_back(pending);
+            }
+
+            apply_hit(world, target, *elem, input, dq, rq, ricd, em, elem_mult, nullptr);
+        }
+    }
 }
 
 // =====================================================================
@@ -592,6 +747,7 @@ void ElementReactionSystem::update(World& world, float dt) {
         break;
     }
 
+    std::vector<SwirlBurst> swirl_bursts;
     for (auto e : world.query<ElementStatus, ElementICDStatus>()) {
         auto* elem = world.get_component<ElementStatus>(e);
         auto* icd  = world.get_component<ElementICDStatus>(e);
@@ -615,16 +771,19 @@ void ElementReactionSystem::update(World& world, float dt) {
 
         // 阶段 3：解析本帧命中 + 直射/增幅伤害
         apply_hit(world, e, *elem, hit, damage_queue, reaction_queue, reaction_icd,
-                  elemental_mastery, elem_dmg_mult);
+                  elemental_mastery, elem_dmg_mult, &swirl_bursts);
 
         // 末尾：清理归零的槽位与冻元素，并同步感电冷却
-        for (int i = 0; i < 2; ++i) {
-            ElementStatus::AttachedSlot& s = elem->attached_slots[i];
-            if (s.type != ElementType::None && s.gauge <= 0.0f) s.clear();
-        }
-        clear_frozen_if_empty(*elem);
-        if (!elem->find_slot(ElementType::Hydro) || !elem->find_slot(ElementType::Electro)) {
-            elem->electrocharged_cooldown = 0.0f;
-        }
+        finalize_element_status(*elem);
+    }
+
+    // 所有子弹命中处理完后再统一扩散，避免敌人遍历顺序影响结果或在遍历中修改其他目标。
+    settle_swirl_bursts(world, swirl_bursts, damage_queue, reaction_queue,
+                        elemental_mastery, elem_dmg_mult);
+
+    // 传播可能在主循环之后消耗/清空其他目标的槽位，这里统一收尾。
+    for (auto e : world.query<ElementStatus>()) {
+        ElementStatus* elem = world.get_component<ElementStatus>(e);
+        if (elem) finalize_element_status(*elem);
     }
 }

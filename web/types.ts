@@ -179,10 +179,10 @@ export interface WallRenderInfo {
 //   [8]     r          (u8)
 //   [9]     g          (u8)
 //   [10]    b          (u8)
-//   [11]    hit_type   (u8)   0=命中敌人  1=命中墙体
-//   [12,16) scale      (f32)  尺寸系数（敌人按半径自适应）
-//   [16,20) dir_x      (f32)  子弹飞行方向 X（单位向量）
-//   [20,24) dir_y      (f32)  子弹飞行方向 Y（单位向量）
+//   [11]    hit_type   (u8)   0=命中敌人  1=命中墙体  2=扩散范围环
+//   [12,16) scale      (f32)  尺寸系数；hit_type=2 时为伤害半径（px / 20）
+//   [16,20) dir_x      (f32)  子弹飞行方向 X；hit_type=2 时为传播半径（px / 20）
+//   [20,24) dir_y      (f32)  子弹飞行方向 Y；hit_type=2 时恒为 0
 //   [24]    element    (u8)   子弹元素类型（ElementType）
 //   [25,28) _pad       (u8 × 3, 显式补齐)
 export interface HitFx {

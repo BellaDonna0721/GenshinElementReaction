@@ -15,7 +15,7 @@
 //      · 后续可扩展：统计、成就、音效、杰片提示等
 //
 //  写入方：ElementReactionSystem
-//  消费方：OutputSystem（帧末清空，与 HitEventQueue 同生命周期）
+//  消费方：OutputSystem（events / swirl_fx 帧末清空）；DamageSystem（post_damage_shreds 伤害后清空）
 // =====================================================================
 struct ReactionEventQueue {
     // 子结构：单条反应事件（内聚在本队列中，非独立组件）
@@ -27,5 +27,21 @@ struct ReactionEventQueue {
         ElementType  shard_element   = ElementType::None;   // 结晶产出的晶片元素（非结晶则 None）
     };
 
+    // 子结构：范围扩散的延迟减抗（本帧伤害全部结算后由 DamageSystem 提交）
+    struct PendingShred {
+        Entity      target  = INVALID_ENTITY;
+        ElementType element = ElementType::None;
+    };
+
+    // 子结构：扩散爆点（OutputSystem 转成像素范围环特效，仅供观察）
+    struct SwirlBurstFx {
+        Entity      center        = INVALID_ENTITY;
+        ElementType element       = ElementType::None;
+        float       damage_radius = 0.0f;   // 0 表示无范围伤害（水扩散）
+        float       spread_radius = 0.0f;
+    };
+
     std::vector<ReactionEvent> events;
+    std::vector<PendingShred>  post_damage_shreds;
+    std::vector<SwirlBurstFx>  swirl_fx;
 };

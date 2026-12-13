@@ -105,19 +105,28 @@ struct ElementStatus {
     }
 };
 
-// 函数功能：统一的元素附着入口（写入第一个空槽；两槽都满时覆盖第一槽）。
+// 函数功能：按给定元素量参数附着到第一个空槽（两槽都满时覆盖第一槽）。
 // 参数：s — 目标的光环组件
 // 参数：type — 要附着的元素
-// 参数：strength — 附着强度（决定初始量与衰减速率）
+// 参数：p — 本次附着的初始量与衰减参数
 // 返回值：无
-inline void attach_element(ElementStatus& s, ElementType type, ElementStrength strength) {
-    ElementStrengthParams p   = get_element_strength_params(strength);
+inline void attach_element_with_params(ElementStatus& s, ElementType type,
+                                       const ElementStrengthParams& p) {
     ElementStatus::AttachedSlot* target = s.find_empty_slot();
     if (!target) target = &s.attached_slots[0];  // 兜底：共存最多 Hydro+Electro=2 种，理论上到不了
     target->type          = type;
     target->gauge         = p.actual_gauge;
     target->initial_gauge = p.actual_gauge;   // 初始基准：量条比例 = gauge/initial_gauge
     target->decay_rate    = p.decay_rate;
+}
+
+// 函数功能：按强度档位附着元素。
+// 参数：s — 目标的光环组件
+// 参数：type — 要附着的元素
+// 参数：strength — 附着强度档位
+// 返回值：无
+inline void attach_element(ElementStatus& s, ElementType type, ElementStrength strength) {
+    attach_element_with_params(s, type, get_element_strength_params(strength));
 }
 
 // 判断元素是否可以作为"附着状态"留在目标身上

@@ -11,7 +11,7 @@ struct HitFxQueue {
     struct HitFx {
         float   x, y;        // 命中点坐标
         uint8_t r, g, b;     // 元素主色（决定闪光/光环/粒子颜色）
-        uint8_t hit_type;    // 0=命中敌人  1=命中墙体
+        uint8_t hit_type;    // 0=命中敌人  1=命中墙体  2=扩散范围环
         float   scale;       // 尺寸系数（按敌人半径自适应，墙体固定 1.0）
         float   dir_x, dir_y;// 子弹飞行方向（单位向量，供客户端旋转朝向性特效）
         uint8_t element;     // 子弹元素类型（ElementType，供客户端选择特效色调）

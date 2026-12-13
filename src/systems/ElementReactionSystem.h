@@ -29,12 +29,20 @@ public:
     void update(World& world, float dt) override;
 
 private:
-    // 单帧内某个目标的命中输入（子结构，非独立组件）
+    // 单帧内某个目标的命中输入（子弹命中或扩散传播共用）
     struct HitInput {
-        ElementType     damage_element = ElementType::None;      // 本次伤害元素（不受 ICD 限制）
-        ElementType     attach_element = ElementType::None;      // 本次附着元素（仅 ICD 放行时填写）
-        ElementStrength strength       = ElementStrength::Weak;  // 本次附着强度（仅 ICD 放行时填写）
-        float           base_damage    = 0.0f;                   // 本次命中基础伤害
+        ElementType            damage_element = ElementType::None; // 本次伤害元素（不受 ICD 限制）
+        ElementType            attach_element = ElementType::None; // 本次附着元素（无附着时为 None）
+        ElementStrengthParams  trigger_params;                     // 后手元素量与附着参数
+        float                  base_damage    = 0.0f;              // 子弹直伤或范围扩散基础伤害
+        ReactionType           base_reaction  = ReactionType::None;// 范围扩散的基底反应（子弹为 None）
+    };
+
+    // 一次已发生的扩散源：主循环结束后统一对周围敌人结算，避免遍历中修改其他目标
+    struct SwirlBurst {
+        Entity       center       = INVALID_ENTITY;
+        ReactionType reaction     = ReactionType::None;
+        float        spread_gauge = 0.0f;
     };
 
     // 一次命中的结算上下文：把世界引用、队列指针、本次命中的输出（增幅倍率/反应类型）
@@ -52,16 +60,22 @@ private:
         float                             damage_mult       = 1.0f;   // 增幅倍率（写回直伤）
         ReactionType                      damage_reaction   = ReactionType::None;
 
-        // 本命中已结算过的剧变反应（位下标 = ReactionType）：
-        // 同一次命中里"藏冰 + 冻元素"两段是同种反应（超导 / 冰扩散）时只结算一次伤害
+        // 本命中已结算过的非扩散剧变反应（位下标 = ReactionType）：
+        // 同一次命中里"藏冰 + 冻元素"两段超导只结算一次伤害
         uint16_t                          transformative_settled = 0;
 
         // 记录一条反应事件（飘字/统计用）
         void record(ReactionType rt, ElementType damage_element = ElementType::None,
                     float amount = 0.0f, ElementType shard_element = ElementType::None) const;
 
-        // 结算一段剧变伤害：同命中同反应只结算一次 → 过剧变反应 ICD → 按精通曲线写伤害队列
-        // （非 const：需要把"已结算"写回 transformative_settled）
+        // 函数功能：为范围扩散的基底伤害占用一次 ICD 额度并返回是否放行。
+        // 参数：rt — 扩散反应类型
+        // 返回值：true = 本次基底扩散伤害可结算
+        bool allow_swirl_base_damage(ReactionType rt);
+
+        // 函数功能：结算一段剧变伤害，非扩散反应同命中去重后再过目标 ICD。
+        // 参数：rt — 反应类型
+        // 返回值：无
         void deal_transformative(ReactionType rt);
     };
 
@@ -89,16 +103,38 @@ private:
     // 阶段 3：读取本帧命中输入（伤害元素/附着元素/强度/基础伤害）
     HitInput read_hit_input(World& world, HitEventQueue* hits, Entity target, ElementICDStatus& icd) const;
 
-    // 阶段 3：结算一次命中（附着/反应），并在末尾推送一次直射或增幅伤害
+    // 阶段 3：结算一次命中（附着/反应），并在末尾推送一次直射/增幅或范围扩散基底伤害
     void apply_hit(World& world, Entity target, ElementStatus& elem, const HitInput& hit,
                    DamageQueue* dq, ReactionEventQueue* rq, TransformativeReactionICDStatus* ricd,
-                   float em, float elem_mult) const;
+                   float em, float elem_mult, std::vector<SwirlBurst>* swirl_bursts) const;
+
+    // 函数功能：把本帧所有扩散源结算为范围伤害、元素传播与伤害后减抗。
+    // 参数：world — ECS 世界
+    // 参数：bursts — 本帧收集的扩散源
+    // 参数：dq/rq — 伤害与反应事件队列
+    // 参数：em/elem_mult — 触发方精通与元素伤害加成
+    // 返回值：无
+    void settle_swirl_bursts(World& world, const std::vector<SwirlBurst>& bursts,
+                             DamageQueue* dq, ReactionEventQueue* rq,
+                             float em, float elem_mult) const;
+
+    // 函数功能：按盈额/亏额公式登记一次扩散传播源。
+    // 参数：bursts — 本帧扩散源列表，可为空
+    // 参数：center — 扩散中心实体
+    // 参数：rt — 扩散反应类型
+    // 参数：aura_before — 本次消耗前的被扩散元素量
+    // 参数：anemo_before — 本次反应前的剩余风元素量
+    // 返回值：无
+    void queue_swirl_burst(std::vector<SwirlBurst>* bursts, Entity center,
+                           ReactionType rt, float aura_before, float anemo_before) const;
 
     // 冻结目标上的反应结算（藏元素优先，冻元素表现为冰）
-    void resolve_frozen_target(HitContext& ctx, ElementType trigger, ElementStrength strength,
-                               float trigger_gauge) const;
+    void resolve_frozen_target(HitContext& ctx, ElementType trigger,
+                               const ElementStrengthParams& params,
+                               std::vector<SwirlBurst>* swirl_bursts) const;
 
     // 普通附着目标上的反应结算（单元素或水雷共存）
-    void resolve_attached_targets(HitContext& ctx, ElementType trigger, ElementStrength strength,
-                                  float trigger_gauge) const;
+    void resolve_attached_targets(HitContext& ctx, ElementType trigger,
+                                  const ElementStrengthParams& params,
+                                  std::vector<SwirlBurst>* swirl_bursts) const;
 };
