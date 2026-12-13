@@ -55,7 +55,7 @@ void LevelSystem::reset(World& world) {
     load_level(world, 1, true);
 }
 
-// 函数功能：加载指定关卡：重建墙体/道具，定位玩家，重置波次并构建寻路网格。
+// 函数功能：加载指定关卡：写入关卡编号后复用统一的建关流程。
 // 参数：world — ECS 世界
 // 参数：level_number — 关卡编号（1-based）
 // 参数：reset_hp — true 时从 base 恢复全部玩家运行时字段并回满血
@@ -64,20 +64,26 @@ void LevelSystem::load_level(World& world, int level_number, bool reset_hp) {
     const auto& levels = get_levels();
     if (levels.empty()) return;
 
+    // 先写入对外显示的关卡编号，后续关卡索引从 gs->level 推导（单一权威来源）
+    if (GameState* gs = world.get_component<GameState>(0)) gs->level = level_number;
+
+    apply_level_config(world, levels[level_index(world)], reset_hp);
+}
+
+// 函数功能：按关卡配置重建场景（清场、墙体、玩家位置、波次状态与寻路网格）。
+// 参数：world — ECS 世界
+// 参数：cfg — 关卡配置
+// 参数：reset_hp — true 时从 base 恢复全部玩家运行时字段并回满血
+// 返回值：无
+void LevelSystem::apply_level_config(World& world, const LevelConfig& cfg, bool reset_hp) {
     GameState* gs = world.get_component<GameState>(0);
 
-    // 先写入对外显示的关卡编号，后续关卡索引从 gs->level 推导（单一权威来源）
     if (gs) {
-        gs->level         = level_number;
         gs->phase         = GamePhase::Playing;
         gs->level_cleared = false;
         gs->buff_choices.clear();
-    }
 
-    const LevelConfig& cfg = levels[level_index(world)];
-
-    // 重置波次状态（写回 GameState）
-    if (gs) {
+        // 重置波次状态（写回 GameState）
         gs->wave_index     = 0;
         gs->wave_timer     = cfg.waves.empty() ? 0.0f : cfg.waves[0].delay;
         gs->wave_spawned   = false;
@@ -112,10 +118,13 @@ void LevelSystem::load_level(World& world, int level_number, bool reset_hp) {
     //   reset_hp=true （全量重开）→ 从 base 写回所有被 buff 改写的运行时字段（修掉"幽灵增益"），
     //                                 同时回满血、复位位置/元素/颜色；
     //   reset_hp=false（过关过渡）→ 保留 buff 累积值，仅复位位置/元素/颜色/无敌帧，当前血量继承。
+    // 新世界还没有玩家实体，需要先创建；已有玩家则只做复位。
+    bool has_player = false;
     for (auto e : world.query<Transform, IdentityTag>()) {
         auto* id = world.get_component<IdentityTag>(e);
         if (!id || id->identity_type != Identity::Player) continue;
 
+        has_player = true;
         auto* t  = world.get_component<Transform>(e);
         if (t) { t->x = cfg.player_spawn.x; t->y = cfg.player_spawn.y; }
 
@@ -150,9 +159,55 @@ void LevelSystem::load_level(World& world, int level_number, bool reset_hp) {
         break;
     }
 
+    if (!has_player) {
+        spawn_player(world, cfg.player_spawn.x, cfg.player_spawn.y);
+    }
+
     // 构建路径网格
     // 关卡墙矩形 → PathFinder 内部 grid，Boss Chase 态 A* 依赖
     PathFinder::build_grid(cfg.walls);
+}
+
+// 函数功能：以训练场配置加载场景：复用建关流程，所有波次立即生成，怪物高血量且静止。
+// 参数：world — ECS 世界
+// 参数：cfg — 训练场关卡配置
+// 返回值：无
+void LevelSystem::load_training(World& world, const LevelConfig& cfg) {
+    if (GameState* gs = world.get_component<GameState>(0)) {
+        gs->is_training = true;
+        gs->level       = cfg.level_id;
+    }
+
+    apply_level_config(world, cfg, true);
+
+    // 训练场没有波次推进：所有波次的生成点一次性铺开
+    for (const WaveConfig& wave : cfg.waves) {
+        for (const EnemySpawn& sp : wave.spawns) {
+            const EnemyPreset* preset = get_enemy_preset(sp.preset_id);
+            if (preset) g_enemy_manager.spawn(world, *preset, sp.x, sp.y);
+        }
+    }
+
+    // 训练场怪物统一覆盖：高血量 + 静止
+    constexpr float TRAINING_ENEMY_HP = 999999.0f;
+    for (auto e : world.query<IdentityTag, Health, Velocity>()) {
+        auto* id = world.get_component<IdentityTag>(e);
+        if (!id || id->identity_type != Identity::Enemy) continue;
+
+        Health* hp = world.get_component<Health>(e);
+        if (hp) {
+            hp->max_hp     = TRAINING_ENEMY_HP;
+            hp->current_hp = TRAINING_ENEMY_HP;
+        }
+
+        Velocity* v = world.get_component<Velocity>(e);
+        if (v) {
+            v->vx         = 0.0f;
+            v->vy         = 0.0f;
+            v->speed      = 0.0f;
+            v->speed_mult = 1.0f;
+        }
+    }
 }
 
 // 函数功能：刷出当前波次的全部敌人，并推进波次索引。

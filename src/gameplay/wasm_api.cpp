@@ -30,10 +30,54 @@
 #include "../utils/PathFinder.h"
 #include "../components/Transform.h"
 #include "../utils/GameConfig.h"
+#include <string>
 #include <vector>
 
 static World* g_world = nullptr;
 static LevelSystem* g_level_system = nullptr;
+// 训练场 JSON 文本：由 TS 读取本地文件写入，wasm_init / wasm_reset 时据此构建场景
+static std::string g_training_json;
+
+// 函数功能：按训练场 JSON（复用关卡数组格式）构建场景；缺失或解析失败时回退到内置默认关卡
+// 参数：world — 待构建的世界
+// 返回值：无
+static void apply_training_config(World& world) {
+    if (!g_training_json.empty()) {
+        try {
+            std::vector<LevelConfig> levels = parse_levels_json(g_training_json);
+            if (!levels.empty()) {
+                g_level_system->load_training(world, levels.front());
+                return;
+            }
+        } catch (...) {
+            // 落到下方内置兜底
+        }
+    }
+
+    // 兜底：2 面测试墙 + 1 只测试木桩
+    LevelConfig fallback{};
+    fallback.level_id = 1;
+    fallback.player_spawn.x = 200.0f;
+    fallback.player_spawn.y = 350.0f;
+
+    WallDef wall;
+    wall.x = 420.0f; wall.y = 200.0f; wall.w = 30.0f;  wall.h = 220.0f;
+    fallback.walls.push_back(wall);
+    wall.x = 530.0f; wall.y = 420.0f; wall.w = 200.0f; wall.h = 30.0f;
+    fallback.walls.push_back(wall);
+
+    EnemySpawn spawn;
+    spawn.preset_id = 7;   // 测试木桩
+    spawn.x = 650.0f;
+    spawn.y = 350.0f;
+
+    WaveConfig wave;
+    wave.delay = 0.0f;
+    wave.spawns.push_back(spawn);
+    fallback.waves.push_back(wave);
+
+    g_level_system->load_training(world, fallback);
+}
 
 extern "C" {
 
@@ -92,22 +136,12 @@ void wasm_init() {
         g_world->add_component<ReactionEventQueue>(0, req);
 
         GameState gs;
-        gs.is_training = true;  // wasm_init 默认是训练模式
         g_world->add_component<GameState>(0, gs);
     }
 
-    spawn_player(*g_world, 200.0f, 350.0f);
-
-    // 训练模式默认场景：2 面测试墙 + 1 只无限血量史莱姆（用于练习元素反应）
-    spawn_wall(*g_world, 420.0f, 200.0f, 30.0f, 220.0f);
-    spawn_wall(*g_world, 530.0f, 420.0f, 200.0f, 30.0f);
-    Entity dummy = g_enemy_manager.spawn(*g_world, ENEMY_TEST, 650.0f, 350.0f);
-    // 训练木桩：血量拉到极大值，模拟无限血
-    Health* dhp = g_world->get_component<Health>(dummy);
-    if (dhp) {
-        dhp->max_hp     = 999999.0f;
-        dhp->current_hp = 999999.0f;
-    }
+    // 训练场：优先使用 TS 传入的本地 JSON，未加载时回退到内置默认场景
+    // load_training 会把 is_training 置为 true
+    apply_training_config(*g_world);
 }
 
 // 函数功能：开始/重开关卡模式（从第 1 关开始）
@@ -175,6 +209,16 @@ void wasm_load_levels(const char* json_ptr, int len) {
     } catch (...) {
         // 解析失败：保持现有关卡数据不变
     }
+}
+
+// 函数功能：从 JSON 文本加载训练场配置（TS 侧 fetch training.json 后传入；重置/重建世界时生效）
+// 参数：json_ptr — JSON 字符串指针
+// 参数：len — 字节数
+// 返回值：无
+EMSCRIPTEN_KEEPALIVE
+void wasm_load_training(const char* json_ptr, int len) {
+    if (!json_ptr || len <= 0) return;
+    g_training_json.assign(json_ptr, len);
 }
 
 // 渲染数据导出（成对 data/count 接口）：
@@ -487,6 +531,8 @@ float* wasm_get_costmap_data() {
 // 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_reset() {
+    // 先在世界销毁前清空敌人登记，避免重开后残留的实体 ID 误命中新实体
+    if (g_world) g_enemy_manager.clear_all(*g_world);
     delete g_world;
     g_world = nullptr;
     g_level_system = nullptr;

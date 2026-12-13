@@ -48,6 +48,7 @@ interface GameModule {
   _wasm_get_buff_desc: (id: number, buf: number, len: number) => number;
   _wasm_get_world_size: () => number;
   _wasm_load_levels: (ptr: number, len: number) => void;
+  _wasm_load_training: (ptr: number, len: number) => void;
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
   HEAPF32: Float32Array;
@@ -578,11 +579,13 @@ async function enterTraining(): Promise<void> {
   if (!wasmInited) {
     // @ts-ignore
     wasmModule = await (window as any).GameModule();
+    await loadTraining();  // 先写入本地训练场 JSON，再初始化世界
     wasmModule._wasm_init();
     loadBuffInfoFromWasm();
     renderer.setCurrentElement(ElementType.Pyro);
     wasmInited = true;
   } else {
+    await loadTraining();      // 每次进入训练模式都重新读取，便于改配置后直接生效
     wasmModule._wasm_reset();
     renderer.setCurrentElement(ElementType.Pyro);
   }
@@ -611,6 +614,25 @@ async function loadLevels(): Promise<void> {
     wasmModule._free(ptr);
   } catch (e) {
     console.error('关卡加载失败:', e);
+  }
+}
+
+// 函数功能：fetch training.json 并写入 wasm 堆，交给 C++ 构建训练场
+// 参数：无
+// 返回值：无
+async function loadTraining(): Promise<void> {
+  try {
+    const resp = await fetch('levels/training.json');
+    if (!resp.ok) throw new Error('训练场文件加载失败');
+    const text = await resp.text();
+    const bytes = new TextEncoder().encode(text);
+    const ptr = wasmModule._malloc(bytes.length + 1);
+    wasmModule.HEAPU8.set(bytes, ptr);
+    wasmModule.HEAPU8[ptr + bytes.length] = 0;
+    wasmModule._wasm_load_training(ptr, bytes.length);
+    wasmModule._free(ptr);
+  } catch (e) {
+    console.error('训练场加载失败:', e);
   }
 }
 

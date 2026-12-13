@@ -14,6 +14,9 @@ public:
     // 加载指定关卡（1-based）；reset_hp=true 时回满血量（仅重新开始时使用）。
     void load_level(World& world, int level_number, bool reset_hp = false);
 
+    // 以训练场配置加载场景：所有波次立即生成，怪物固定高血量且静止。
+    void load_training(World& world, const LevelConfig& cfg);
+
     // 重置到第 1 关。
     void reset(World& world);
 
@@ -21,6 +24,8 @@ public:
     void apply_buff_and_next(World& world, BuffType buff);
 
 private:
+    // 按关卡配置重建场景（清场、墙体、玩家位置、波次状态与寻路网格）。
+    void apply_level_config(World& world, const LevelConfig& cfg, bool reset_hp);
     // 刷出当前波次。
     void start_wave(World& world);
     // 通关结算（可能进入选增益或下一关）。

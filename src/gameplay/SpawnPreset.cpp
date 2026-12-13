@@ -33,6 +33,7 @@ const EnemyPreset* get_enemy_preset(int preset_id) {
         case 4: return &ENEMY_ELECTRO;  // 雷史莱姆
         case 5: return &ENEMY_ANEMO;    // 风史莱姆
         case 6: return &ENEMY_GEO;      // 岩史莱姆
+        case 7: return &ENEMY_TEST;     // 测试木桩
         default: return nullptr;
     }
 }

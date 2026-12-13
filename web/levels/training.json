@@ -1,0 +1,33 @@
+[
+  {
+    "level_id": 1,
+    "is_getbuff": false,
+    "player_spawn": {
+      "x": 0.4899,
+      "y": 0.4583
+    },
+    "walls": [],
+    "waves": [
+      {
+        "delay": 1,
+        "spawns": [
+          {
+            "preset_id": 0,
+            "x": 0.2349,
+            "y": 0.3957
+          },
+          {
+            "preset_id": 4,
+            "x": 0.2357,
+            "y": 0.327
+          },
+          {
+            "preset_id": 2,
+            "x": 0.2813,
+            "y": 0.3593
+          }
+        ]
+      }
+    ]
+  }
+]
