@@ -87,14 +87,16 @@ struct ElementStatus {
         return (attached_slots[0].is_valid() ? 1 : 0) + (attached_slots[1].is_valid() ? 1 : 0);
     }
 
-    // 返回指向 slot 的指针（方便外部读写），找不到返回 nullptr
-    AttachedSlot* find_slot(ElementType t) {
+    // 返回指向对应元素槽的指针，找不到返回 nullptr。
+    // const/non-const 双版本：实现放在 const 版，non-const 版通过 const_cast 复用，
+    // 从类型系统上保证只读查询路径不会意外修改成员数据（Effective C++ 惯用法）。
+    const AttachedSlot* find_slot(ElementType t) const {
         if (attached_slots[0].type == t && attached_slots[0].is_valid()) return &attached_slots[0];
         if (attached_slots[1].type == t && attached_slots[1].is_valid()) return &attached_slots[1];
         return nullptr;
     }
-    const AttachedSlot* find_slot(ElementType t) const {
-        return const_cast<ElementStatus*>(this)->find_slot(t);
+    AttachedSlot* find_slot(ElementType t) {
+        return const_cast<AttachedSlot*>(static_cast<const ElementStatus*>(this)->find_slot(t));
     }
 
     // 返回第一个空槽（或 nullptr 表示两槽都满）

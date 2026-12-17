@@ -12,6 +12,7 @@
 #include "../components/ElementStatus.h"
 #include "../components/RangedAttack.h"
 #include "../components/SphereCollider.h"
+#include "../components/singletonComponents/GameState.h"
 #include "../gameplay/BulletPool.h"
 #include "../utils/GameConfig.h"
 #include "../utils/Random.h"
@@ -20,7 +21,8 @@
 #include <cmath>
 #include <numbers>
 
-namespace {
+// 敌人转向/寻路：调参常量与选点、平滑转向工具，只算速度方向（文件内私有）
+namespace EnemyAISteering {
 
 // Chase 路径跟随参数
 constexpr float PATH_REPATH_CD   = 0.25f;  // 重算最小间隔（秒），节流避免贴墙每帧抖动
@@ -204,23 +206,15 @@ void follow_path_smooth(float dt, Transform* t, Velocity* v, PathFollowAI* pf,
     }
 }
 
-}  // namespace
+}  // namespace EnemyAISteering
 
 // 函数功能：查找玩家并分派到随机巡逻 / 状态机两条 AI 流程。
 // 参数：world — ECS 世界
 // 参数：dt — 帧时间（秒）
 // 返回值：无
 void EnemyAISystem::update(World& world, float dt) {
-    Entity player = INVALID_ENTITY;
-
-    //绑定玩家
-    for (auto e : world.query<Transform, IdentityTag>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) {
-            player = e;
-            break;
-        }
-    }
+    // 绑定玩家：走 player_entity 缓存访问器，不扫全表
+    Entity player = player_entity(world);
 
     update_patrol(world, dt);
     update_state_machine(world, dt, player);
@@ -421,8 +415,8 @@ void EnemyAISystem::update_patrol_behavior(float dt, Transform* t, Velocity* v, 
         if (plen > 0.001f) {
             float ux = oc->block_push_x / plen;
             float uy = oc->block_push_y / plen;
-            pc->target_x = t->x + ux * PATROL_WALL_AVOID_DIST;
-            pc->target_y = t->y + uy * PATROL_WALL_AVOID_DIST;
+            pc->target_x = t->x + ux * EnemyAISteering::PATROL_WALL_AVOID_DIST;
+            pc->target_y = t->y + uy * EnemyAISteering::PATROL_WALL_AVOID_DIST;
             pc->patrol_timer = pc->patrol_interval * 0.5f;  // 推开后走满半个周期再随机
         }
         oc->block_push_x = 0.0f;
@@ -445,9 +439,9 @@ void EnemyAISystem::update_patrol_behavior(float dt, Transform* t, Velocity* v, 
         pc->target_y = ai->home_y;
         pc->patrol_timer = pc->patrol_interval;
     } else if (tdist < 8.0f || pc->patrol_timer <= 0.0f) {
-        pick_patrol_target(t->x, t->y, ai->home_x, ai->home_y,
-                           pc->patrol_radius, pc->leash_radius,
-                           pc->target_x, pc->target_y);
+        EnemyAISteering::pick_patrol_target(t->x, t->y, ai->home_x, ai->home_y,
+                                            pc->patrol_radius, pc->leash_radius,
+                                            pc->target_x, pc->target_y);
         pc->patrol_timer = pc->patrol_interval;
     }
 
@@ -481,7 +475,7 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
     // A* 路径重算（节流，保证终点跟随玩家最新位置）
     pf->repath_timer -= dt;
     if (pf->repath_timer <= 0.0f) {
-        pf->repath_timer   = PATH_REPATH_CD;
+        pf->repath_timer   = EnemyAISteering::PATH_REPATH_CD;
 
         pf->path.clear();
         pf->path_index = 0;
@@ -489,7 +483,7 @@ void EnemyAISystem::update_chase_behavior(float dt, Transform* t, Velocity* v,
     }
 
     // 沿路径平滑追击；路径空/走完时兜底直奔玩家（方向 + 倍率分离，倍率由调用方写入 speed_mult）
-    follow_path_smooth(dt, t, v, pf, dir_x, dir_y, oc);
+    EnemyAISteering::follow_path_smooth(dt, t, v, pf, dir_x, dir_y, oc);
 }
 
 // 函数功能：逃跑行为：选远离玩家的可达目标点 → A* 寻路 → 沿路径平滑逃跑，只算速度。
@@ -508,15 +502,15 @@ void EnemyAISystem::update_flee_behavior(float dt, Transform* t, Velocity* v,
                                          float dir_x, float dir_y, ObstacleContact* oc) {
     // 重选/重算触发：冷却到期、撞墙（逃路不通）或路径已空。
     pf->repath_timer -= dt;
-    if (oc->blocked && pf->repath_timer > FLEE_BLOCKED_REPATH_DLY) {
-        pf->repath_timer = FLEE_BLOCKED_REPATH_DLY;  // 撞墙后尽快重选，但限频避免每帧 A*
+    if (oc->blocked && pf->repath_timer > EnemyAISteering::FLEE_BLOCKED_REPATH_DLY) {
+        pf->repath_timer = EnemyAISteering::FLEE_BLOCKED_REPATH_DLY;  // 撞墙后尽快重选，但限频避免每帧 A*
     }
     bool need_path = (pf->repath_timer <= 0.0f) || pf->path.empty();
     if (need_path && pt) {
-        pf->repath_timer = FLEE_REPATH_CD;
+        pf->repath_timer = EnemyAISteering::FLEE_REPATH_CD;
         float tx, ty;
         // 选一个远离玩家、可达、优先断视线的目标点；失败则保留旧路径，下一拍由兜底纯 flee 滑行
-        if (pick_flee_target(t->x, t->y, pt->x, pt->y, tx, ty)) {
+        if (EnemyAISteering::pick_flee_target(t->x, t->y, pt->x, pt->y, tx, ty)) {
             if (PathFinder::find_path(t->x, t->y, tx, ty, pf->path)) {
                 pf->path_index = 0;
             }
@@ -524,7 +518,7 @@ void EnemyAISystem::update_flee_behavior(float dt, Transform* t, Velocity* v,
     }
 
     // 沿路径平滑逃跑；路径空/走完时兜底朝玩家反方向
-    follow_path_smooth(dt, t, v, pf, -dir_x, -dir_y, oc);
+    EnemyAISteering::follow_path_smooth(dt, t, v, pf, -dir_x, -dir_y, oc);
 }
 
 // 函数功能：Chase 态远程射击：递减冷却，就绪且玩家在射程内则发射一颗敌方子弹。

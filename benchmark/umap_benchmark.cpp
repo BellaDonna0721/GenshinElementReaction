@@ -90,11 +90,11 @@ static TestReactionRule g_test_rules[] = {
     {ElementType::Anemo, ElementType::Hydro,  ReactionType::SwirlHydro,      true,false, 1.0f},
     {ElementType::Anemo, ElementType::Electro,ReactionType::SwirlElectro,    true,false, 1.0f},
     {ElementType::Anemo, ElementType::Cryo,   ReactionType::SwirlCryo,       true,false, 1.0f},
-    // Crystallize
-    {ElementType::Geo,   ElementType::Pyro,   ReactionType::Crystallize,     true, true, 1.0f},
-    {ElementType::Geo,   ElementType::Hydro,  ReactionType::Crystallize,     true, true, 1.0f},
-    {ElementType::Geo,   ElementType::Electro,ReactionType::Crystallize,     true, true, 1.0f},
-    {ElementType::Geo,   ElementType::Cryo,   ReactionType::Crystallize,     true, true, 1.0f},
+    // Crystallize（四种元素各自独立结晶枚举）
+    {ElementType::Geo,   ElementType::Pyro,   ReactionType::CrystallizePyro,    true, true, 1.0f},
+    {ElementType::Geo,   ElementType::Hydro,  ReactionType::CrystallizeHydro,   true, true, 1.0f},
+    {ElementType::Geo,   ElementType::Electro,ReactionType::CrystallizeElectro, true, true, 1.0f},
+    {ElementType::Geo,   ElementType::Cryo,   ReactionType::CrystallizeCryo,    true, true, 1.0f},
 };
 static constexpr int g_rule_count = sizeof(g_test_rules) / sizeof(g_test_rules[0]);
 

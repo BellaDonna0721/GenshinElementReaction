@@ -149,17 +149,20 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 | 水扩散 SwirlHydro（10） | Anemo → Hydro | 1 : 0.5 | 同上 |
 | 雷扩散 SwirlElectro（11） | Anemo → Electro | 1 : 0.5 | 同上 |
 | 冰扩散 SwirlCryo（12） | Anemo → Cryo | 1 : 0.5 | 同上 |
-| 结晶 Crystallize（13） | Geo → Pyro/Hydro/Electro/Cryo | 1 : 0.5 | 单向（Geo 不可附着） |
+| 火结晶 CrystallizePyro（13） | Geo → Pyro | 1 : 0.5 | 单向（Geo 不可附着） |
+| 水结晶 CrystallizeHydro（14） | Geo → Hydro | 1 : 0.5 | 同上 |
+| 雷结晶 CrystallizeElectro（15） | Geo → Electro | 1 : 0.5 | 同上 |
+| 冰结晶 CrystallizeCryo（16） | Geo → Cryo | 1 : 0.5 | 同上 |
 
 > 扩散拆成 4 个类型，使风命中水雷共存目标时可同时显示「雷扩散 + 水扩散」。
+> 结晶同样拆成 4 个类型，便于按元素独立扩展（如各元素晶片厚度、护盾强度）。
 
 ### 剧变反应伤害
 
 剧变伤害**与子弹基础伤害无关**，只取决于反应类型与触发方元素精通：
 
 ```
-剧变伤害 = base(反应类型) × (1 + EM / (EM + 45)) × 元素反应伤害增益
-（抗性乘区由 DamageSystem 统一结算，反应系统内不再乘）
+剧变伤害 = base(反应类型) × (1 + EM / (EM + 45))
 ```
 
 | 反应 | base | 说明 |
@@ -182,10 +185,10 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 
 ### 多反应同时显示
 
-同一帧可发生多个反应（如感电 DoT + 超载 + 蒸发），通过 **ReactionEventQueue → uint16 位掩码** 传递：
+同一帧可发生多个反应（如感电 DoT + 超载 + 蒸发），通过 **ReactionEventQueue → uint32 位掩码** 传递：
 
 - `ElementReactionSystem` 每产生一次反应就向 `ReactionEventQueue`（单例，挂 Entity 0）写一条事件（目标 / 类型 / 伤害元素 / 伤害值 / 晶片元素）。
-- `OutputSystem` 按目标把本帧事件折叠成位掩码，用 `reaction_mask_lo`（byte[18]）+ `reaction_mask_hi`（byte[23]）写 `RenderCommand`，随后清空队列。
+- `OutputSystem` 按目标把本帧事件折叠成位掩码，用 `reaction_mask_lo`（byte[18]）+ `reaction_mask_hi`（byte[23]）+ `reaction_mask_2`（byte[36]）+ `reaction_mask_3`（byte[37]）写 `RenderCommand`，随后清空队列。
 - TS 侧解码位掩码，每个反应生成一条独立飘字，同帧多反应**上下堆叠**并各自渐隐。
 
 ### 不可附着元素（仅后手触发）
@@ -204,7 +207,7 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 | 疾风步 | 移动速度 +15% |
 | 强健体魄 | 生命上限 +30 |
 | 治愈之光 | 立即回复 50% 生命 |
-| 反应强化 | 元素反应伤害 +25% |
+| 元素强化 | 元素伤害加成 +25% |
 | 护盾扩容 | 护盾层数上限 +1 |
 | 元素精通 | 元素精通 +5 |
 
@@ -242,7 +245,7 @@ GenshinElementReaction/
 - 实体差异用 `IdentityTag` + 组件组合表达，不用继承。
 - 组件池为 Sparse Set；实体 ID 从空闲栈复用。
 - 子弹使用对象池（40 个），生成统一走 `spawn_bullet`，归还统一走 `release_bullet_entity`。
-- `RenderCommand` 固定 36 字节，与 TS 逐字节对齐；其他渲染数据走独立通道，字段变更需两端同步。
+- `RenderCommand` 固定 40 字节，与 TS 逐字节对齐；其他渲染数据走独立通道，字段变更需两端同步。
 - 世界坐标 `1000 × 700`，原点在左上角，Y 轴向下。
 - 系统顺序固定：AttackCooldown → Input → Lifetime → EnemyAI → Movement → Collision → Pickup → ElementReaction → Damage → Level → Output。
 - 元素色统一来自 `get_element_color()`；元素枚举与强度参数统一来自 `utils/ElementType.h`。

@@ -33,12 +33,18 @@ struct ReactionEventQueue {
         ElementType element = ElementType::None;
     };
 
-    // 子结构：扩散爆点（OutputSystem 转成像素范围环特效，仅供观察）
+    // 子结构：扩散爆点（同一条记录承载两个阶段的职责）：
+    //   · 收集阶段：ElementReactionSystem 主循环写入 reaction / spread_gauge，作为
+    //     settle_swirl_bursts 的结算输入（半径与 element 此时已由 reaction 一并算出）。
+    //   · 渲染阶段：settle 消费后本条记录保留，OutputSystem 读 center / element / 半径
+    //     转成像素范围环特效，帧末清空。
     struct SwirlBurstFx {
-        Entity      center        = INVALID_ENTITY;
-        ElementType element       = ElementType::None;
-        float       damage_radius = 0.0f;   // 0 表示无范围伤害（水扩散）
-        float       spread_radius = 0.0f;
+        Entity       center        = INVALID_ENTITY;
+        ReactionType reaction      = ReactionType::None;  // 扩散反应类型（结算用，推导 element/半径）
+        float        spread_gauge  = 0.0f;                 // 传播元素量（结算用）
+        ElementType  element       = ElementType::None;    // 被扩散元素（fx 用）
+        float        damage_radius = 0.0f;                 // fx 用；0 表示无范围伤害（水扩散）
+        float        spread_radius = 0.0f;                 // fx 用
     };
 
     std::vector<ReactionEvent> events;

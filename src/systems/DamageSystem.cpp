@@ -37,29 +37,21 @@ void DamageSystem::update(World& world, float dt) {
     // 本帧死亡的敌人（帧末统一销毁，避免遍历中删实体）
     std::vector<Entity> dead_enemies;
 
-    // 先递减所有玩家的无敌帧（玩家通常只有一个）
-    for (auto e : world.query<Health, IdentityTag>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) {
-            Health* php = world.get_component<Health>(e);
-            if (php && php->invincible_timer > 0.0f) {
-                php->invincible_timer -= dt;
-            }
-        }
+    // 玩家唯一：走 player_entity 缓存访问器，不扫全表
+    Entity  player    = player_entity(world);
+    Health* player_hp = (player != INVALID_ENTITY) ? world.get_component<Health>(player) : nullptr;
+
+    // 先递减玩家无敌帧
+    if (player_hp && player_hp->invincible_timer > 0.0f) {
+        player_hp->invincible_timer -= dt;
     }
 
     // 敌人接触玩家：CollisionSystem 已写入 EnemyTouchPlayer 事实，这里只在冷却就绪时
     // 写 DamageQueue 并重置敌人冷却，不再重做距离检测。
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
-    Entity player = INVALID_ENTITY;
-    for (auto e : world.query<Transform, Health, IdentityTag>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) { player = e; break; }
-    }
     PlayerStats* player_ps = (player != INVALID_ENTITY) ? world.get_component<PlayerStats>(player) : nullptr;
-    if (hit_queue && player != INVALID_ENTITY) {
-        Health* php = world.get_component<Health>(player);
-        if (php && php->invincible_timer <= 0.0f) {
+    if (hit_queue && player_hp) {
+        if (player_hp->invincible_timer <= 0.0f) {
             for (const auto& ev : hit_queue->events) {
                 if (ev.type != HitEventQueue::Type::EnemyTouchPlayer) continue;
                 EnemyAI* eai = world.get_component<EnemyAI>(ev.aggressor);

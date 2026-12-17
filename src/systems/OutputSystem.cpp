@@ -15,6 +15,7 @@
 #include "../components/singletonComponents/HitFxQueue.h"
 #include "../components/singletonComponents/ReactionEventQueue.h"
 #include "../utils/ElementColor.h"
+#include "../utils/ElementReactionRules.h"
 #include "../gameplay/BulletPool.h"
 #include <cmath>
 
@@ -22,7 +23,8 @@ std::vector<RenderCommand>   g_render_commands;
 std::vector<HealthBarInfo>   g_health_bars;
 std::vector<WallRenderInfo>  g_walls;
 
-namespace {
+// 渲染数据打包：把浮点状态归一化成 0~255 整数下发（文件内私有）
+namespace OutputPacking {
     // 函数功能：把附着元素量打包成 0~255 的进度条比例（gauge / initial_gauge，所有档位都从 100% 起）。
     // 参数：s — 附着槽
     // 返回值：归一化后的 uint8 比例
@@ -56,7 +58,7 @@ namespace {
         if (ratio >= 1.0f) return 255;
         return static_cast<uint8_t>(ratio * 255.0f);
     }
-}
+}  // namespace OutputPacking
 
 // 函数功能：构建本帧渲染/血条/墙体数据，并消费 HitEventQueue 生成命中特效、归池子弹。
 // 参数：world — ECS 世界
@@ -113,6 +115,8 @@ void OutputSystem::update(World& world, float dt) {
         cmd.element2_gauge = 0;
         cmd.reaction_mask_lo = 0;
         cmd.reaction_mask_hi = 0;
+        cmd.reaction_mask_2  = 0;
+        cmd.reaction_mask_3  = 0;
         cmd.facing_dx = 0.0f;
         cmd.facing_dy = 0.0f;
         // 实体 ID 低 16 位：客户端据此判断特效归属实体是否仍存活，
@@ -136,18 +140,18 @@ void OutputSystem::update(World& world, float dt) {
                 }
                 if (n_valid >= 1) {
                     cmd.element1_type  = static_cast<uint8_t>(valid[0]->type);
-                    cmd.element1_gauge = pack_progress_ratio(*valid[0]);
+                    cmd.element1_gauge = OutputPacking::pack_progress_ratio(*valid[0]);
                 }
                 if (n_valid >= 2) {
                     cmd.element2_type  = static_cast<uint8_t>(valid[1]->type);
-                    cmd.element2_gauge = pack_progress_ratio(*valid[1]);
+                    cmd.element2_gauge = OutputPacking::pack_progress_ratio(*valid[1]);
                 }
 
                 // 冻结状态：冻元素表现为冰附着，用 bullet_strength 字段传递冻结标志
                 // （该字段对敌人恒为 0，复用为 0=正常 1=冻结）
                 if (elem->frozen.is_frozen && elem->frozen.gauge > 0.0f) {
                     cmd.bullet_strength = 1;  // 冻结标志
-                    uint8_t frozen_gauge = pack_frozen_ratio(elem->frozen);
+                    uint8_t frozen_gauge = OutputPacking::pack_frozen_ratio(elem->frozen);
                     // 冻元素作为内圈主光环（表现为冰），藏元素作为外圈
                     if (n_valid == 0) {
                         // 只有冻元素，无藏元素
@@ -163,18 +167,20 @@ void OutputSystem::update(World& world, float dt) {
                     }
                 }
 
-                // 本帧反应事件 → 折叠成 uint16 位掩码写 RenderCommand（位下标 = ReactionType）
-                // 拆成低 8 位 + 高 8 位，TS 侧拼成完整掩码；同目标同反应只占一位
+                // 本帧反应事件 → 折叠成 uint32 位掩码写 RenderCommand（位下标 = ReactionType）
+                // 拆成 4 个字节，TS 侧拼成完整掩码；同目标同反应只占一位
                 if (reaction_queue) {
-                    uint16_t mask = 0;
+                    uint32_t mask = 0;
                     for (const auto& rev : reaction_queue->events) {
                         if (rev.target != e) continue;
                         int idx = static_cast<int>(rev.type);
-                        if (idx > 0 && idx < 16) mask |= static_cast<uint16_t>(1u << idx);
+                        if (idx > 0 && idx < REACTION_TYPE_COUNT) mask |= (1u << idx);
                     }
                     if (mask != 0) {
                         cmd.reaction_mask_lo = static_cast<uint8_t>(mask & 0xFF);
                         cmd.reaction_mask_hi = static_cast<uint8_t>((mask >> 8) & 0xFF);
+                        cmd.reaction_mask_2  = static_cast<uint8_t>((mask >> 16) & 0xFF);
+                        cmd.reaction_mask_3  = static_cast<uint8_t>((mask >> 24) & 0xFF);
                     }
                 }
             }
@@ -187,7 +193,7 @@ void OutputSystem::update(World& world, float dt) {
             hbi.x     = t->x;
             hbi.y     = t->y - ri->radius - 12.0f;  // 头顶上方
             hbi.width = ri->radius * 2.0f;            // 宽度=敌人直径
-            hbi.ratio = pack_hp_ratio(hp->current_hp, hp->max_hp);
+            hbi.ratio = OutputPacking::pack_hp_ratio(hp->current_hp, hp->max_hp);
             // 从 EnemyAI 读取敌人预设 ID，用于血条上方显示类型名
             EnemyAI* ai = world.get_component<EnemyAI>(e);
             hbi.preset_id = ai ? ai->preset_id : 0;

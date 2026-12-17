@@ -940,7 +940,7 @@ export class Renderer {
     const { x, y, radius, r, g, b, a,
             element1_type, element2_type,
             element1_gauge, element2_gauge,
-            reaction_mask_lo, reaction_mask_hi,
+            reaction_mask_lo, reaction_mask_hi, reaction_mask_2, reaction_mask_3,
             bullet_strength, element_type, anim_seed } = cmd;
     const isFrozen = bullet_strength === 1;  // 冻结标志（复用 bullet_strength 字段）
     const FROZEN_COLOR = '#BFFFFF';          // 冻元素：更亮的淡蓝色，区分普通冰
@@ -1049,7 +1049,10 @@ export class Renderer {
 
     // 反应文字标签：把本帧新反应 push 到全局数组，记录生成时的位置
     // （不依赖敌人当前位置，避免敌人移动导致飘字丢失）
-    const mask: number = (reaction_mask_lo & 0xFF) | ((reaction_mask_hi & 0xFF) << 8);
+    const mask: number = ((reaction_mask_lo & 0xFF) |
+                          ((reaction_mask_hi & 0xFF) << 8) |
+                          ((reaction_mask_2 & 0xFF) << 16) |
+                          ((reaction_mask_3 & 0xFF) << 24)) >>> 0;
     let stack = 0;  // 本目标本帧第几条反应飘字（同帧多反应时逐条向上错开）
     for (let i = 1; i <= REACTION_MAX_ID; i++) {
       if ((mask & (1 << i)) !== 0) {

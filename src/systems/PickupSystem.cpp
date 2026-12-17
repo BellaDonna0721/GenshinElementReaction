@@ -18,12 +18,8 @@ void PickupSystem::update(World& world, float dt) {
     HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
     if (!hit_queue) return;
 
-    // 定位玩家 PlayerStats（护盾层数 / 上限）
-    PlayerStats* ps = nullptr;
-    for (auto e : world.query<PlayerStats, IdentityTag>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) { ps = world.get_component<PlayerStats>(e); break; }
-    }
+    // 定位玩家 PlayerStats（护盾层数 / 上限）：走 player_stats 缓存访问器，不扫全表
+    PlayerStats* ps = player_stats(world);
 
     // 收集本帧被拾取的道具（遍历中不销毁，避免迭代器失效）
     std::vector<Entity> picked;

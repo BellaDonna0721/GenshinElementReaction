@@ -209,8 +209,8 @@ function syncInput(): void {
 }
 
 // RenderCommand 字节步长；布局见 types.ts，须与 C++ OutputSystem.h 逐字节对齐
-const STRIDE = 36;
-// 函数功能：按 36 字节 stride 读取本帧全部渲染命令
+const STRIDE = 40;
+// 函数功能：按 40 字节 stride 读取本帧全部渲染命令
 // 参数：无
 // 返回值：渲染命令数组，无数据时为空数组
 function readRenderCommands(): import('./types.js').RenderCommand[] {
@@ -245,6 +245,8 @@ function readRenderCommands(): import('./types.js').RenderCommand[] {
       element_type:   heap[base + 32],
       anim_seed:      heap[base + 33],
       entity_id:      heap[base + 34] | (heap[base + 35] << 8),
+      reaction_mask_2: heap[base + 36],
+      reaction_mask_3: heap[base + 37],
     });
   }
   return result;
@@ -407,12 +409,15 @@ function readCostmap(): Float32Array | null {
 // 返回值：无
 function collectReactions(commands: RenderCommand[]): void {
   for (const c of commands) {
-    // 反应位掩码：低 8 位 + 高 8 位拼成 uint16，bit i = ReactionType#i 本帧发生
-    const mask = (c.reaction_mask_lo & 0xFF) | ((c.reaction_mask_hi & 0xFF) << 8);
+    // 反应位掩码：4 个字节拼成 uint32，bit i = ReactionType#i 本帧发生
+    const mask = ((c.reaction_mask_lo & 0xFF) |
+                  ((c.reaction_mask_hi & 0xFF) << 8) |
+                  ((c.reaction_mask_2 & 0xFF) << 16) |
+                  ((c.reaction_mask_3 & 0xFF) << 24)) >>> 0;
     if (mask === 0) continue;
     for (let i = 1; i <= REACTION_MAX_ID; i++) {
       if ((mask & (1 << i)) !== 0) {
-        // 仅记录有名称的反应（REACTION_NAMES 已定义 1~13）
+        // 仅记录有名称的反应（REACTION_NAMES 已定义 1~16）
         if (REACTION_NAMES[i]) {
           reactionLog.push({ time: trainingElapsed, reactionId: i });
         }

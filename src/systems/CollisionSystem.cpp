@@ -6,10 +6,12 @@
 #include "../components/IdentityTag.h"
 #include "../components/ObstacleContact.h"
 #include "../components/singletonComponents/HitEventQueue.h"
+#include "../components/singletonComponents/GameState.h"
 #include "../utils/GameConfig.h"
 #include <cmath>
 
-namespace {
+// 碰撞几何原语：只做纯数学判定，不读写 ECS 组件（文件内私有）
+namespace CollisionGeom {
 
 // 函数功能：圆 vs 轴对齐矩形（AABB）碰撞检测并计算推开向量。
 // 参数：cx — 圆心 X
@@ -65,7 +67,7 @@ bool circle_rect_collide(float cx, float cy, float r,
     return true;
 }
 
-}
+}  // namespace CollisionGeom
 
 // 函数功能：执行本帧全部碰撞检测与物理响应，并把命中事实写入 HitEventQueue。
 // 参数：world — ECS 世界
@@ -79,7 +81,7 @@ void CollisionSystem::update(World& world, float dt) {
     std::vector<Entity> enemies;
     std::vector<Entity> walls;
     std::vector<Entity> pickups;
-    Entity player = INVALID_ENTITY;
+    Entity player = player_entity(world);   // 玩家走缓存访问器，循环里只收集其余类别
 
     for (auto e : world.query<Transform, IdentityTag>()) {
         auto* id = world.get_component<IdentityTag>(e);
@@ -87,7 +89,6 @@ void CollisionSystem::update(World& world, float dt) {
         else if (id->identity_type == Identity::Enemy)   enemies.push_back(e);
         else if (id->identity_type == Identity::Wall)    walls.push_back(e);
         else if (id->identity_type == Identity::Pickup)  pickups.push_back(e);
-        else if (id->identity_type == Identity::Player)  player = e;
     }
 
     // ① 玩家/敌人（球体） vs 墙体（矩形）：推开并沿墙滑动。
@@ -105,9 +106,9 @@ void CollisionSystem::update(World& world, float dt) {
             if (!wt || !rc) continue;
 
             float px = 0.0f, py = 0.0f;
-            if (circle_rect_collide(t->x, t->y, col->radius,
-                                    wt->x, wt->y, rc->width * 0.5f, rc->height * 0.5f,
-                                    px, py)) {
+            if (CollisionGeom::circle_rect_collide(t->x, t->y, col->radius,
+                                                   wt->x, wt->y, rc->width * 0.5f,
+                                                   rc->height * 0.5f, px, py)) {
                 // 敌人撞墙：记录单位法向供 AI 反向避让；位移用带模长的 px/py，
                 // 反馈只写方向，与边界/敌人互撞来源量纲一致。
                 if (id->identity_type == Identity::Enemy) {
@@ -286,9 +287,9 @@ void CollisionSystem::update(World& world, float dt) {
                 auto* rc = world.get_component<BoxCollider>(w);
                 if (!wt || !rc) continue;
                 float px = 0.0f, py = 0.0f;
-                if (circle_rect_collide(bt->x, bt->y, bc->radius,
-                                        wt->x, wt->y, rc->width * 0.5f, rc->height * 0.5f,
-                                        px, py)) {
+                if (CollisionGeom::circle_rect_collide(bt->x, bt->y, bc->radius,
+                                                       wt->x, wt->y, rc->width * 0.5f,
+                                                       rc->height * 0.5f, px, py)) {
                     ev.type = HitEventQueue::Type::BulletHitWall;
                     hit = true;
                     break;

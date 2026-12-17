@@ -17,10 +17,10 @@ enum class ElementType : uint8_t {
 };
 
 // 元素反应类型
-// 注意：枚举值 = 位掩码 index，取值范围 0~15（刚好放进 RenderCommand 的 16 位反应掩码）
-//   将来扩反应继续 14、15…就超过 uint16，届时同步把
-//   ReactionEventQueue 的折叠掩码与 RenderCommand 的 reaction_mask 字段
-//   扩展为 uint32（lo/hi/2/3 共 4 字节，仍有 _pad 空间可复用）。
+// 注意：枚举值 = 位掩码 index，取值范围 0~31（放进 RenderCommand 的 32 位反应掩码）
+//   将来扩反应继续 17、18… 超过 uint32 时，需同步把
+//   ReactionEventQueue 的折叠掩码与 RenderCommand 的 reaction_mask 字段继续扩宽，
+//   并同步 web/types.ts 的掩码拼装。
 enum class ReactionType : uint8_t {
     None             = 0,  // 无反应
     Vaporize,              // 蒸发：水 + 火  → 水打火，倍率 ×1.5
@@ -35,7 +35,10 @@ enum class ReactionType : uint8_t {
     SwirlHydro,            // 水扩散：风 + 水 → 扩散水范围伤害
     SwirlElectro,          // 雷扩散：风 + 雷 → 扩散雷范围伤害
     SwirlCryo,             // 冰扩散：风 + 冰 → 扩散冰范围伤害
-    Crystallize,           // 结晶：岩 + 其他元素 → 生成对应元素护盾
+    CrystallizePyro,       // 火结晶：岩 + 火 → 生成火元素护盾晶片
+    CrystallizeHydro,      // 水结晶：岩 + 水 → 生成水元素护盾晶片
+    CrystallizeElectro,    // 雷结晶：岩 + 雷 → 生成雷元素护盾晶片
+    CrystallizeCryo,       // 冰结晶：岩 + 冰 → 生成冰元素护盾晶片
 };
 
 // ==================== 元素强度分级 ====================

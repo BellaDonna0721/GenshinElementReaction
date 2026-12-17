@@ -347,14 +347,10 @@ int wasm_get_level() {
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_player_hp_ratio() {
     if (!g_world) return 100;
-    for (auto e : g_world->query<Health, IdentityTag>()) {
-        auto* id = g_world->get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) {
-            Health* hp = g_world->get_component<Health>(e);
-            if (hp && hp->max_hp > 0) {
-                return static_cast<int>(hp->current_hp / hp->max_hp * 100.0f);
-            }
-        }
+    const Entity p = player_entity(*g_world);
+    Health* hp = (p != INVALID_ENTITY) ? g_world->get_component<Health>(p) : nullptr;
+    if (hp && hp->max_hp > 0) {
+        return static_cast<int>(hp->current_hp / hp->max_hp * 100.0f);
     }
     return 100;
 }
@@ -365,14 +361,8 @@ int wasm_get_player_hp_ratio() {
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_player_element() {
     if (!g_world) return 0;
-    for (auto e : g_world->query<PlayerStats, IdentityTag>()) {
-        auto* id = g_world->get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) {
-            PlayerStats* ps = g_world->get_component<PlayerStats>(e);
-            return ps ? static_cast<int>(ps->current_element) : 0;
-        }
-    }
-    return 0;
+    PlayerStats* ps = player_stats(*g_world);
+    return ps ? static_cast<int>(ps->current_element) : 0;
 }
 
 // 函数功能：读取候选增益 ID 列表

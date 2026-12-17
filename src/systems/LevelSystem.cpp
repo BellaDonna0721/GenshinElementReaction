@@ -118,19 +118,15 @@ void LevelSystem::apply_level_config(World& world, const LevelConfig& cfg, bool 
     //   reset_hp=true （全量重开）→ 从 base 写回所有被 buff 改写的运行时字段（修掉"幽灵增益"），
     //                                 同时回满血、复位位置/元素/颜色；
     //   reset_hp=false（过关过渡）→ 保留 buff 累积值，仅复位位置/元素/颜色/无敌帧，当前血量继承。
-    // 新世界还没有玩家实体，需要先创建；已有玩家则只做复位。
-    bool has_player = false;
-    for (auto e : world.query<Transform, IdentityTag>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (!id || id->identity_type != Identity::Player) continue;
-
-        has_player = true;
-        auto* t  = world.get_component<Transform>(e);
+    // 新世界还没有玩家实体，需要先创建；已有玩家则只做复位。玩家实体走缓存访问器，不扫全表。
+    const Entity player = player_entity(world);
+    if (player != INVALID_ENTITY) {
+        auto* t  = world.get_component<Transform>(player);
         if (t) { t->x = cfg.player_spawn.x; t->y = cfg.player_spawn.y; }
 
-        PlayerStats* ps = world.get_component<PlayerStats>(e);
-        RenderInfo*  ri = world.get_component<RenderInfo>(e);
-        Health*      hp = world.get_component<Health>(e);
+        PlayerStats* ps = world.get_component<PlayerStats>(player);
+        RenderInfo*  ri = world.get_component<RenderInfo>(player);
+        Health*      hp = world.get_component<Health>(player);
 
         // 两分支都做：复位射击元素为初始元素 + 对应颜色 + 清无敌帧
         if (gs && ps) ps->current_element = gs->base.start_element;
@@ -143,10 +139,10 @@ void LevelSystem::apply_level_config(World& world, const LevelConfig& cfg, bool 
 
         // 全量重开：从 base 恢复所有运行时字段出厂值
         if (reset_hp && gs) {
-            Velocity* vel = world.get_component<Velocity>(e);
+            Velocity* vel = world.get_component<Velocity>(player);
             if (vel) vel->speed = gs->base.move_speed;
             if (hp) { hp->max_hp = gs->base.max_hp; hp->current_hp = gs->base.max_hp; }
-            AttackCooldown* cd = world.get_component<AttackCooldown>(e);
+            AttackCooldown* cd = world.get_component<AttackCooldown>(player);
             if (cd) cd->duration = gs->base.attack_cooldown;
             if (ps) {
                 ps->elemental_mastery = gs->base.elemental_mastery;
@@ -156,10 +152,8 @@ void LevelSystem::apply_level_config(World& world, const LevelConfig& cfg, bool 
                 ps->elem_dmg_mult     = gs->base.elem_dmg_mult;
             }
         }
-        break;
-    }
-
-    if (!has_player) {
+    } else {
+        // 新世界还没有玩家实体：创建（缓存由 spawn_player 写入 GameState::player）
         spawn_player(world, cfg.player_spawn.x, cfg.player_spawn.y);
     }
 
@@ -348,12 +342,8 @@ void LevelSystem::apply_buff_and_next(World& world, BuffType buff) {
 
     gs->active_buffs.push_back(buff);
 
-    // 找到玩家实体
-    Entity player = INVALID_ENTITY;
-    for (auto e : world.query<Health, IdentityTag>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (id && id->identity_type == Identity::Player) { player = e; break; }
-    }
+    // 玩家实体：走 player_entity 缓存访问器，不扫全表
+    const Entity player = player_entity(world);
 
     // 所有增益效果直接写到玩家对应组件字段（无中间缓存），各系统每帧直接读。
     // 选增益 → 就地改字段；死亡重开 → load_level(reset_hp) 从 base 写回出厂值。

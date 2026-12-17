@@ -19,23 +19,26 @@ export enum EntityType {
   Pickup = 5,  // 可拾取道具（结晶晶片等）
 }
 
-// 与 C++ 侧 RenderCommand 严格对齐（36 字节 stride）
+// 与 C++ 侧 RenderCommand 严格对齐（40 字节 stride）
 //   [0,8)    x, y                 (f32 × 2)
 //   [8,12)   radius               (f32)
 //   [12,16)  r, g, b, a           (u8 × 4)
 //   [16]     entity_type          (u8, Identity 枚举)
 //   [17]     element1_type        (u8, 内圈附着元素, ElementType, 0=None)
-//   [18]     reaction_mask_lo     (u8, 反应位掩码低 8 位；bit i = ReactionType#i 本帧发生)
+//   [18]     reaction_mask_lo     (u8, 反应位掩码 byte0；bit i = ReactionType#i 本帧发生)
 //   [19]     element2_type        (u8, 外圈共存元素, ElementType, 0=None)
 //   [20]     element1_gauge       (u8, 当前量/初始量比例, 0-255)
 //   [21]     element2_gauge       (u8, 当前量/初始量比例, 0-255)
 //   [22]     bullet_strength      (u8, 子弹强度档；玩家复用为护盾层数，敌人复用为冻结标志)
-//   [23]     reaction_mask_hi     (u8, 反应位掩码高 8 位；与 [18] 拼成 uint16)
+//   [23]     reaction_mask_hi     (u8, 反应位掩码 byte1)
 //   [24,28)  facing_dx            (f32, 玩家朝向X / 子弹速度方向X)
 //   [28,32)  facing_dy            (f32, 玩家朝向Y / 子弹速度方向Y)
 //   [32]     element_type         (u8, 敌人本体元素类型, 非敌人填 0)
 //   [33]     anim_seed            (u8, 循环动画相位种子，客户端用于错开史莱姆蹦跳)
 //   [34,36)  entity_id            (u16, 实体 ID 低 16 位，供客户端追踪特效归属)
+//   [36]     reaction_mask_2      (u8, 反应位掩码 byte2)
+//   [37]     reaction_mask_3      (u8, 反应位掩码 byte3)
+//   [38,40)  reserved             (u16, 对齐填充)
 export interface RenderCommand {
   x: number;
   y: number;
@@ -46,17 +49,19 @@ export interface RenderCommand {
   a: number;
   entity_type: number;
   element1_type: number;   // 内圈附着元素
-  reaction_mask_lo: number; // 本帧反应位掩码：低 8 位
+  reaction_mask_lo: number; // 本帧反应位掩码：byte0
   element2_type: number;   // 外圈共存元素
   element1_gauge: number;  // 内圈量条比例（0-255 = 当前量/初始量）
   element2_gauge: number;  // 外圈量条比例（0-255 = 当前量/初始量）
   bullet_strength: number; // 子弹强度档 0Weak/1Medium/2Strong/3Extra；玩家复用为护盾层数，敌人复用为冻结标志
-  reaction_mask_hi: number; // 本帧反应位掩码：高 8 位
+  reaction_mask_hi: number; // 本帧反应位掩码：byte1
   facing_dx: number;
   facing_dy: number;
   element_type: number;    // 敌人本体元素类型（ElementType enum）
   anim_seed: number;       // 循环动画相位种子（错开同屏史莱姆蹦跳）
   entity_id: number;       // 实体 ID 低 16 位（追踪附着特效归属）
+  reaction_mask_2: number; // 本帧反应位掩码：byte2
+  reaction_mask_3: number; // 本帧反应位掩码：byte3
 }
 
 export interface InputState {
@@ -93,7 +98,7 @@ export const ELEMENT_NAMES: Record<number, string> = {
   [ElementType.Geo]:     '岩',
 };
 
-// ReactionType 整数值 → 中文名（与 C++ 枚举一一对应，1~13）
+// ReactionType 整数值 → 中文名（与 C++ 枚举一一对应，1~16）
 export const REACTION_NAMES: Record<number, string> = {
   0: '',
   1: '蒸发',
@@ -108,11 +113,14 @@ export const REACTION_NAMES: Record<number, string> = {
   10: '水扩散',
   11: '雷扩散',
   12: '冰扩散',
-  13: '结晶',
+  13: '火结晶',
+  14: '水结晶',
+  15: '雷结晶',
+  16: '冰结晶',
 };
 
-// 反应枚举最大有效 ID（与 C++ ReactionType 的 Crystallize 对齐，遍历位掩码时使用）
-export const REACTION_MAX_ID = 13;
+// 反应枚举最大有效 ID（与 C++ ReactionType 的 CrystallizeCryo 对齐，遍历位掩码时使用）
+export const REACTION_MAX_ID = 16;
 
 // 函数功能：把 u8 量条解码为 0~1 比例（0-255 对应 当前量/初始量 的 0%~100%）
 // 参数：u8 — C++ 打包的量条字节

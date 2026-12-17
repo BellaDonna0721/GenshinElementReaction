@@ -27,61 +27,59 @@ void InputSystem::update(World& world, float dt) {
     // 本系统只负责查 remaining → 触发 → 重置。
     GameState* gs = world.get_component<GameState>(0);
 
-    // 用 IdentityTag 过滤玩家
-    for (auto e : world.query<Transform, Velocity, FacingDirection, IdentityTag, RenderInfo, AttackCooldown>()) {
-        auto* id = world.get_component<IdentityTag>(e);
-        if (id->identity_type != Identity::Player) continue;
+    // 玩家唯一：走 player_entity 缓存访问器，不扫全表
+    const Entity player = player_entity(world);
+    if (player == INVALID_ENTITY) return;
 
-        auto* t    = world.get_component<Transform>(e);
-        auto* v    = world.get_component<Velocity>(e);
-        auto* face = world.get_component<FacingDirection>(e);
-        auto* ri   = world.get_component<RenderInfo>(e);
-        auto* cd   = world.get_component<AttackCooldown>(e);
-        auto* ps   = world.get_component<PlayerStats>(e);
+    auto* t    = world.get_component<Transform>(player);
+    auto* v    = world.get_component<Velocity>(player);
+    auto* face = world.get_component<FacingDirection>(player);
+    auto* ri   = world.get_component<RenderInfo>(player);
+    auto* cd   = world.get_component<AttackCooldown>(player);
+    auto* ps   = world.get_component<PlayerStats>(player);
 
-        // ① 数字键 1~6 切换玩家元素。
-        if (g_input.element_key >= 1 && g_input.element_key <= 6) {
-            ElementType new_elem = s_key_to_elem[g_input.element_key];
-            if (new_elem != ElementType::None) {
-                if (ps) ps->current_element = new_elem;
-                ElementColor c = get_element_color(new_elem);
-                ri->color_r = c.r;
-                ri->color_g = c.g;
-                ri->color_b = c.b;
-            }
+    // ① 数字键 1~6 切换玩家元素。
+    if (g_input.element_key >= 1 && g_input.element_key <= 6) {
+        ElementType new_elem = s_key_to_elem[g_input.element_key];
+        if (new_elem != ElementType::None) {
+            if (ps) ps->current_element = new_elem;
+            ElementColor c = get_element_color(new_elem);
+            ri->color_r = c.r;
+            ri->color_g = c.g;
+            ri->color_b = c.b;
         }
+    }
 
-        // 移动：WASD
-        v->vx = 0.0f;
-        v->vy = 0.0f;
-        if (g_input.move_up)    v->vy = -1.0f;
-        if (g_input.move_down)  v->vy =  1.0f;
-        if (g_input.move_left)  v->vx = -1.0f;
-        if (g_input.move_right) v->vx =  1.0f;
-        float len = sqrtf(v->vx * v->vx + v->vy * v->vy);
-        if (len > 1.0f) { v->vx /= len; v->vy /= len; }
+    // 移动：WASD
+    v->vx = 0.0f;
+    v->vy = 0.0f;
+    if (g_input.move_up)    v->vy = -1.0f;
+    if (g_input.move_down)  v->vy =  1.0f;
+    if (g_input.move_left)  v->vx = -1.0f;
+    if (g_input.move_right) v->vx =  1.0f;
+    float len = sqrtf(v->vx * v->vx + v->vy * v->vy);
+    if (len > 1.0f) { v->vx /= len; v->vy /= len; }
 
-        // 朝向：跟随鼠标
-        float dx = g_input.mouse_x - t->x;
-        float dy = g_input.mouse_y - t->y;
-        float dlen = sqrtf(dx * dx + dy * dy);
-        if (dlen > 0.5f) {
-            face->dx = dx / dlen;
-            face->dy = dy / dlen;
-        }
+    // 朝向：跟随鼠标
+    float dx = g_input.mouse_x - t->x;
+    float dy = g_input.mouse_y - t->y;
+    float dlen = sqrtf(dx * dx + dy * dy);
+    if (dlen > 0.5f) {
+        face->dx = dx / dlen;
+        face->dy = dy / dlen;
+    }
 
-        // 射击
-        bool want_fire = g_input.mouse_click || g_input.mouse_right_click;
-        if (want_fire && cd && cd->is_ready()) {
-            // duration 已含 AttackSpeedUp 累乘效果，直接用作本次冷却时长
-            cd->remaining = cd->duration;
-            ElementType elem = ps ? ps->current_element : ElementType::Pyro;
-            if (elem == ElementType::None) elem = ElementType::Pyro;
-            ElementStrength strength = g_input.mouse_right_click
-                                         ? ElementStrength::Strong
-                                         : ElementStrength::Weak;
-            fire(world, t->x, t->y, face->dx, face->dy, elem, strength, gs, ps);
-        }
+    // 射击
+    bool want_fire = g_input.mouse_click || g_input.mouse_right_click;
+    if (want_fire && cd && cd->is_ready()) {
+        // duration 已含 AttackSpeedUp 累乘效果，直接用作本次冷却时长
+        cd->remaining = cd->duration;
+        ElementType elem = ps ? ps->current_element : ElementType::Pyro;
+        if (elem == ElementType::None) elem = ElementType::Pyro;
+        ElementStrength strength = g_input.mouse_right_click
+                                     ? ElementStrength::Strong
+                                     : ElementStrength::Weak;
+        fire(world, t->x, t->y, face->dx, face->dy, elem, strength, gs, ps);
     }
 }
 

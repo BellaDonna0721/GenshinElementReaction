@@ -120,6 +120,9 @@ Entity spawn_player(World& world, float x, float y) {
     fire_cd.remaining = 0.0f;  // 初始就绪
     world.add_component<AttackCooldown>(e, fire_cd);
 
+    // 10. 记录玩家实体：各系统通过 player_entity() / player_stats() 走缓存读取，不再全表扫描
+    if (gs) gs->player = e;
+
     return e;
 }
 

@@ -9,5 +9,5 @@ struct PlayerStats {
     int         shield_count      = 0;                  // 当前护盾层数（拾取 +1 / 受伤 -1）
     int         shield_max        = 5;                  // 护盾层数上限（Shield 增益 +1）
     float       atk_dmg_mult      = 1.0f;               // 子弹伤害倍率（AttackUp 累乘）
-    float       elem_dmg_mult     = 1.0f;               // 反应伤害倍率（ElementDamageUp 累加）
+    float       elem_dmg_mult     = 1.0f;               // 元素伤害加成倍率（ElementDamageUp 累加，1.0 = +0%）
 };
