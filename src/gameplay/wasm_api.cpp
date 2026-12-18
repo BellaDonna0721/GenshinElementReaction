@@ -38,45 +38,18 @@ static LevelSystem* g_level_system = nullptr;
 // 训练场 JSON 文本：由 TS 读取本地文件写入，wasm_init / wasm_reset 时据此构建场景
 static std::string g_training_json;
 
-// 函数功能：按训练场 JSON（复用关卡数组格式）构建场景；缺失或解析失败时回退到内置默认关卡
+// 函数功能：按训练场 JSON（复用关卡数组格式）构建训练场景；未下发或解析失败时保持空场景。
 // 参数：world — 待构建的世界
 // 返回值：无
 static void apply_training_config(World& world) {
-    if (!g_training_json.empty()) {
-        try {
-            std::vector<LevelConfig> levels = parse_levels_json(g_training_json);
-            if (!levels.empty()) {
-                g_level_system->load_training(world, levels.front());
-                return;
-            }
-        } catch (...) {
-            // 落到下方内置兜底
-        }
+    if (g_training_json.empty()) return;  // 前端尚未下发 training.json：世界保持空场景，等 reset 时再建
+
+    try {
+        std::vector<LevelConfig> levels = parse_levels_json(g_training_json);
+        if (!levels.empty()) g_level_system->load_training(world, levels.front());
+    } catch (...) {
+        // 解析失败：保持空场景；前端下次进入训练模式会重新下发 JSON
     }
-
-    // 兜底：2 面测试墙 + 1 只测试木桩
-    LevelConfig fallback{};
-    fallback.level_id = 1;
-    fallback.player_spawn.x = 200.0f;
-    fallback.player_spawn.y = 350.0f;
-
-    WallDef wall;
-    wall.x = 420.0f; wall.y = 200.0f; wall.w = 30.0f;  wall.h = 220.0f;
-    fallback.walls.push_back(wall);
-    wall.x = 530.0f; wall.y = 420.0f; wall.w = 200.0f; wall.h = 30.0f;
-    fallback.walls.push_back(wall);
-
-    EnemySpawn spawn;
-    spawn.preset_id = 7;   // 测试木桩
-    spawn.x = 650.0f;
-    spawn.y = 350.0f;
-
-    WaveConfig wave;
-    wave.delay = 0.0f;
-    wave.spawns.push_back(spawn);
-    fallback.waves.push_back(wave);
-
-    g_level_system->load_training(world, fallback);
 }
 
 extern "C" {
@@ -139,8 +112,8 @@ void wasm_init() {
         g_world->add_component<GameState>(0, gs);
     }
 
-    // 训练场：优先使用 TS 传入的本地 JSON，未加载时回退到内置默认场景
-    // load_training 会把 is_training 置为 true
+    // 训练场：仅使用 TS 下发的 training.json（部署目录里的唯一真源）。
+    // 未下发时保持空世界，前端进入训练模式前会先 load_training 再 reset。
     apply_training_config(*g_world);
 }
 
