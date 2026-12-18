@@ -114,11 +114,17 @@ Entity spawn_player(World& world, float x, float y) {
     hp.current_hp = hp.max_hp;
     world.add_component<Health>(e, hp);
 
-    // 9. 射击冷却（duration 由 base 初始化，AttackSpeedUp 增益会累乘改小它；射击时 remaining 重置为 duration）
-    AttackCooldown fire_cd;
-    fire_cd.duration  = gs ? gs->base.attack_cooldown : 0.5f;
-    fire_cd.remaining = 0.0f;  // 初始就绪
-    world.add_component<AttackCooldown>(e, fire_cd);
+    // 9. 远程射击配置（冷却/伤害/弹速/元素从 base 初始化；AttackSpeedUp 增益会累乘改小
+    //    cooldown，射击时 remaining 重置为 cooldown；运行时元素由 PlayerStats::current_element 覆盖）
+    RangedAttack ra;
+    ra.cooldown     = gs ? gs->base.attack_cooldown : 0.5f;
+    ra.damage       = gs ? gs->base.bullet_base_damage : 10.0f;
+    ra.speed        = 520.0f;   // 玩家子弹速度
+    ra.range        = 1e9f;     // 玩家不做射程判定，置极大值占位
+    ra.spawn_offset = 28.0f;    // 出生偏移（碰撞箱半径 22 + 6）
+    ra.element      = gs ? gs->base.start_element : ElementType::Pyro;
+    ra.remaining    = 0.0f;     // 初始就绪
+    world.add_component<RangedAttack>(e, ra);
 
     // 10. 记录玩家实体：各系统通过 player_entity() / player_stats() 走缓存读取，不再全表扫描
     if (gs) gs->player = e;
@@ -235,12 +241,13 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     // 10b. 远程射击组件（仅 ranged.enabled 时挂载，当前 Boss 用）；子弹元素取预设自身元素
     if (preset.ai.ranged.enabled) {
         RangedAttack ra;
-        ra.cooldown  = preset.ai.ranged.cooldown;
-        ra.damage    = preset.ai.ranged.damage;
-        ra.speed     = preset.ai.ranged.speed;
-        ra.range     = preset.ai.ranged.range;
-        ra.element   = preset.element;
-        ra.remaining = 0.0f;  // 初始就绪
+        ra.cooldown     = preset.ai.ranged.cooldown;
+        ra.damage       = preset.ai.ranged.damage;
+        ra.speed        = preset.ai.ranged.speed;
+        ra.range        = preset.ai.ranged.range;
+        ra.spawn_offset = preset.radius + 4.0f;  // 出生偏移到碰撞箱外侧，避免首帧自碰撞
+        ra.element      = preset.element;
+        ra.remaining    = 0.0f;  // 初始就绪
         world.add_component<RangedAttack>(e, ra);
     }
 

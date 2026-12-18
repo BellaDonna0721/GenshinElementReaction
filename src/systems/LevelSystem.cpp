@@ -7,7 +7,7 @@
 #include "../components/Velocity.h"
 #include "../components/RenderInfo.h"
 #include "../components/PlayerStats.h"
-#include "../components/AttackCooldown.h"
+#include "../components/RangedAttack.h"
 #include "../utils/ElementColor.h"
 #include "../gameplay/SpawnPreset.h"
 #include "../gameplay/EnemyManager.h"
@@ -142,8 +142,8 @@ void LevelSystem::apply_level_config(World& world, const LevelConfig& cfg, bool 
             Velocity* vel = world.get_component<Velocity>(player);
             if (vel) vel->speed = gs->base.move_speed;
             if (hp) { hp->max_hp = gs->base.max_hp; hp->current_hp = gs->base.max_hp; }
-            AttackCooldown* cd = world.get_component<AttackCooldown>(player);
-            if (cd) cd->duration = gs->base.attack_cooldown;
+            RangedAttack* ra = world.get_component<RangedAttack>(player);
+            if (ra) ra->cooldown = gs->base.attack_cooldown;  // 清掉 AttackSpeedUp 累乘，恢复出厂冷却
             if (ps) {
                 ps->elemental_mastery = gs->base.elemental_mastery;
                 ps->shield_count      = 0;
@@ -356,9 +356,9 @@ void LevelSystem::apply_buff_and_next(World& world, BuffType buff) {
                 break;
             }
             case BuffType::AttackSpeedUp: {
-                // 累乘：冷却时长 ×(1 - v)，选得越多冷却越短（常规乘算）
-                AttackCooldown* cd = world.get_component<AttackCooldown>(player);
-                if (cd) cd->duration *= (1.0f - v);
+                // 累乘：射击冷却 ×(1 - v)，选得越多冷却越短（常规乘算）
+                RangedAttack* ra = world.get_component<RangedAttack>(player);
+                if (ra) ra->cooldown *= (1.0f - v);
                 break;
             }
             case BuffType::ElementDamageUp: {

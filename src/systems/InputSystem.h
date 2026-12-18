@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/World.h"
 #include "../utils/ElementType.h"
+#include "../components/RangedAttack.h"
 #include "../gameplay/BulletPool.h"
 
 // 输入状态快照（TS 侧每帧写入，C++ 侧只读）
@@ -19,7 +20,7 @@ struct InputState {
 extern InputState g_input;  //全局输入实例（wasm_api.cpp 写，InputSystem 读）
 
 // InputSystem：流水线第 2 步（AttackCooldownSystem 之后），读 g_input → 写玩家
-// Velocity/FacingDirection → 查冷却 → fire() 生成子弹。
+// Velocity/FacingDirection → 递减并查 RangedAttack 冷却 → fire() 生成子弹。
 class InputSystem : public System {
 public:
     void update(World& world, float dt) override;
@@ -37,8 +38,9 @@ private:
         ElementType::Geo,     // 6 岩
     };
 
-    // 从 BulletPool 取实体装配子弹并发射；gs/ps 可为 nullptr（用默认伤害/倍率）。
+    // 从 BulletPool 取实体装配子弹并发射；ra 为玩家开火配置，ps 可为 nullptr（用默认倍率）。
     void fire(World& world, float from_x, float from_y, float dir_x, float dir_y,
-              ElementType elem, ElementStrength strength = ElementStrength::Weak,
-              struct GameState* gs = nullptr, const struct PlayerStats* ps = nullptr);
+              const RangedAttack* ra, ElementType elem,
+              ElementStrength strength = ElementStrength::Weak,
+              const struct PlayerStats* ps = nullptr);
 };

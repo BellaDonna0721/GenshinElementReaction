@@ -11,7 +11,6 @@
 #include "../components/IdentityTag.h"
 #include "../components/ElementStatus.h"
 #include "../components/RangedAttack.h"
-#include "../components/SphereCollider.h"
 #include "../components/singletonComponents/GameState.h"
 #include "../gameplay/BulletPool.h"
 #include "../utils/GameConfig.h"
@@ -546,13 +545,10 @@ void EnemyAISystem::try_ranged_attack(World& world, Entity self, RangedAttack* r
     // 超出射程不射击（玩家跑远时停火，避免无意义消耗池容量）
     if (dist > ra->range) return;
 
-    // 出生点偏移到自身碰撞箱外侧，避免首帧自碰撞
-    const SphereCollider* col = world.get_component<SphereCollider>(self);
-    float spawn_offset = col ? (col->radius + 4.0f) : 36.0f;
-
+    // 出生点偏移取组件配置（spawn 时按 体型半径 + 4 写入），避免首帧自碰撞；
     // 子弹颜色 = 自身元素色（元素取预设，仅着色用）
     ElementColor bc = get_element_color(ra->element);
-    spawn_bullet(world, t->x, t->y, dir_x, dir_y, spawn_offset,
+    spawn_bullet(world, t->x, t->y, dir_x, dir_y, ra->spawn_offset,
                      ra->speed, ra->damage,
                      ra->element, ElementStrength::Weak,
                      bc.r, bc.g, bc.b, Faction::Enemy);

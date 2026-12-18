@@ -258,10 +258,11 @@ void ElementReactionSystem::decay_slots(ElementStatus& elem, float dt) const {
     }
 }
 
-// 阶段 4：感电 DoT 1 秒节拍（水-0.4、雷-0.4，写反应事件 + 剧变伤害）
+// 阶段 4：感电 DoT 1 秒节拍（水-0.4、雷-0.4，写反应事件 + 剧变伤害 + 传导爆点入队）
 void ElementReactionSystem::tick_electrocharged_dot(
     World& world, ElementStatus& elem, float dt, DamageQueue* dq, ReactionEventQueue* rq,
-    TransformativeReactionICDStatus* ricd, Entity target, float em) const
+    TransformativeReactionICDStatus* ricd, Entity target, float em,
+    std::vector<ReactionEventQueue::ElectroChargedBurst>* ec_bursts) const
 {
     if (!elem.find_slot(ElementType::Hydro) || !elem.find_slot(ElementType::Electro)) {
         return;  // 未在共存态；冷却清零由 finalize_element_status 统一负责
@@ -276,8 +277,10 @@ void ElementReactionSystem::tick_electrocharged_dot(
         ctx.transformative_settled = 0;
         const bool dealt = ctx.deal_transformative(ReactionType::ElectroCharged);
         elem.electrocharged_cooldown += ElementReactionConst::EC_TICK_SECONDS;
-        // 被反应伤害 CD 拦截的这一跳不扣元素量，只有真正造成伤害才双方各扣 0.4
-        if (dealt && !consume_electrocharged_pair(elem)) break;
+        // 被反应伤害 CD 拦截的这一跳不扣元素量、不传导；只有真正造成伤害才双方各扣 0.4 并广播
+        if (!dealt) continue;
+        queue_electrocharged_burst(ec_bursts, target);
+        if (!consume_electrocharged_pair(elem)) break;
     }
 }
 
@@ -576,7 +579,8 @@ void ElementReactionSystem::resolve_attached_targets(
             else if (elem.find_empty_slot()) {
                 attach_element_with_params(elem, trigger, params);
             }
-            // 只有“形成感电”的那一次立即结算首跳：双方各扣 0.4（不足扣至 0 即结束）+ 一段剧变伤害
+            // 只有“形成感电”的那一次立即结算首跳：双方各扣 0.4（不足扣至 0 即结束）+ 一段剧变伤害。
+            // 首跳不传导：传导从第二次结算（DoT 节拍）开始。
             if (!coexist_before) {
                 consume_electrocharged_pair(elem);
                 // 触发瞬间立即产生一段剧变伤害，后续 DoT 每秒再触发
@@ -639,20 +643,34 @@ void ElementReactionSystem::queue_swirl_burst(
     bursts->push_back(burst);
 }
 
+// 函数功能：登记一个感电传导爆点（DoT 每成功一跳调用一次）。
+// 参数：bursts — 本帧传导源列表，可为空
+// 参数：center — 传导中心实体
+// 返回值：无
+void ElementReactionSystem::queue_electrocharged_burst(
+    std::vector<ReactionEventQueue::ElectroChargedBurst>* bursts_queue, Entity center) const
+{
+    if (!bursts_queue) return;
+    ReactionEventQueue::ElectroChargedBurst burst;
+    burst.center = center;
+    burst.radius = ElectroChargedConst::PROPAGATE_RADIUS;
+    bursts_queue->push_back(burst);
+}
+
 // 函数功能：把本帧所有扩散源结算为范围伤害、元素传播与伤害后减抗。
 // 参数：world — ECS 世界
 // 参数：bursts — 本帧收集的扩散源
+// 参数：enemies — 本帧敌人快照
 // 参数：dq/rq — 伤害与反应事件队列
 // 参数：em — 触发方元素精通
 // 返回值：无
 void ElementReactionSystem::settle_swirl_bursts(
     World& world, const std::vector<ReactionEventQueue::SwirlBurstFx>& bursts,
-    DamageQueue* dq, ReactionEventQueue* rq, float em) const
+    const std::vector<Entity>& enemies, DamageQueue* dq, ReactionEventQueue* rq, float em) const
 {
     if (bursts.empty()) return;
 
     // 快照：apply_swirl_spread 只修改元素组件与队列，不创建/销毁实体。
-    const auto enemies = world.query<Transform, IdentityTag, ElementStatus>();
     for (const auto& burst : bursts) {
         Transform* center_t = world.get_component<Transform>(burst.center);
         if (!center_t) continue;
@@ -706,6 +724,52 @@ void ElementReactionSystem::settle_swirl_bursts(
     }
 }
 
+// 函数功能：把本帧所有感电传导源结算为对半径内其他水附着敌人的一次剧变伤害（不附着、不扣量）。
+// 参数：world — ECS 世界
+// 参数：bursts — 本帧收集的感电传导源
+// 参数：enemies — 本帧敌人快照
+// 参数：dq — 伤害队列，可为空
+// 参数：rq — 反应事件队列，可为空
+// 参数：em — 触发方元素精通
+// 返回值：无
+void ElementReactionSystem::settle_electrocharged_bursts(
+    World& world, const std::vector<ReactionEventQueue::ElectroChargedBurst>& bursts_queue,
+    const std::vector<Entity>& enemies, DamageQueue* dq, ReactionEventQueue* rq,
+    float em) const
+{
+    // 传导只写伤害/反应事件队列，不创建/销毁实体，也不改任何元素组件；快照安全。
+    for (const auto& burst : bursts_queue) {
+        Transform* center_t = world.get_component<Transform>(burst.center);
+        if (!center_t) continue;
+
+        for (Entity target : enemies) {
+            if (target == burst.center || !world.is_alive(target)) continue;
+            IdentityTag* id = world.get_component<IdentityTag>(target);
+            if (!id || id->identity_type != Identity::Enemy) continue;
+
+            // 水附着是传导的唯一前提（不看雷）；冻结目标不参与传导
+            ElementStatus* elem = world.get_component<ElementStatus>(target);
+            if (!elem || !elem->find_slot(ElementType::Hydro)) continue;
+            if (elem->frozen.is_frozen) continue;
+
+            Transform* target_t = world.get_component<Transform>(target);
+            if (!target_t) continue;
+            const float dx = target_t->x - center_t->x;
+            const float dy = target_t->y - center_t->y;
+            RenderInfo* render = world.get_component<RenderInfo>(target);
+            const float radius = render ? render->radius : 0.0f;
+            const float limit  = burst.radius + radius;
+            if (dx * dx + dy * dy > limit * limit) continue;
+
+            // 只伤害不附着：不调用 resolve_incoming / attach_element，新目标元素状态零变化，
+            // 因此不会递归传导（链长恒为 1 跳）；0.5s 同目标限流由目标自身的剧变 ICD 完成。
+            auto* ricd = world.get_component<TransformativeReactionICDStatus>(target);
+            HitContext ctx(world, target, *elem, dq, rq, ricd, em);
+            ctx.deal_transformative(ReactionType::ElectroCharged);
+        }
+    }
+}
+
 // =====================================================================
 //  update()：主流水线
 // =====================================================================
@@ -736,9 +800,10 @@ void ElementReactionSystem::update(World& world, float dt) {
         // 阶段 3：每个附着槽独立自然衰减，以及冻元素结算
         decay_slots(*elem, dt);
 
-        // 阶段 4：感电 1 秒共存 DoT 节拍
+        // 阶段 4：感电 1 秒共存 DoT 节拍（每跳成功后广播一次传导）
         tick_electrocharged_dot(world, *elem, dt, damage_queue, reaction_queue, reaction_icd,
-                                e, elemental_mastery);
+                                e, elemental_mastery,
+                                reaction_queue ? &reaction_queue->ec_fx : nullptr);
 
         // 阶段 5：解析本帧命中 + 直射/增幅伤害
         HitContext hit_ctx(world, e, *elem, damage_queue, reaction_queue, reaction_icd,
@@ -750,11 +815,19 @@ void ElementReactionSystem::update(World& world, float dt) {
         finalize_element_status(*elem);
     }
 
-    // 所有子弹命中处理完后再统一扩散，避免敌人遍历顺序影响结果或在遍历中修改其他目标。
-    // swirl_fx 由 OutputSystem 帧末清空，这里只消费不 clear。
-    if (reaction_queue) {
-        settle_swirl_bursts(world, reaction_queue->swirl_fx, damage_queue, reaction_queue,
-                            elemental_mastery);
+    // 两种范围结算共用同一份敌人快照：只在真有爆点时才 query，避免每帧空跑。
+    // 本系统内不创建/销毁敌人，快照在整个结算过程中有效。
+    if (reaction_queue && (!reaction_queue->ec_fx.empty() || !reaction_queue->swirl_fx.empty())) {
+        const std::vector<Entity> enemies =
+            world.query<Transform, IdentityTag, ElementStatus>();
+
+        // 感电传导先于扩散统一结算：两者各自独立（传导不附着），顺序只为结果可复现。
+        // ec_fx / swirl_fx 由 OutputSystem 帧末清空，这里只消费不 clear。
+        settle_electrocharged_bursts(world, reaction_queue->ec_fx, enemies, damage_queue,
+                                     reaction_queue, elemental_mastery);
+                                     
+        settle_swirl_bursts(world, reaction_queue->swirl_fx, enemies, damage_queue,
+                            reaction_queue, elemental_mastery);
     }
 
     // 传播可能在主循环之后消耗/清空其他目标的槽位，这里统一收尾。

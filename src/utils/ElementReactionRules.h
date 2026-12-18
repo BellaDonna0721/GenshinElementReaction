@@ -64,6 +64,13 @@ namespace ElementReactionConst {
     constexpr float MIN_GAUGE_EPS        = 0.001f;  // 判定"还能不能消耗"的最小量
 }
 
+// 感电传导：水雷共存的目标每次 DoT 结算成功后，向半径内的其他水附着敌人广播一次伤害。
+// 原作传导半径约 13m；本项目 1m ≈ 36px 且范围整体压缩（扩散传播 72px = 2m），故取 130px。
+// 2D 俯视没有垂直轴，原作的圆柱高度（3m）不参与判定，只做平面圆判定。
+namespace ElectroChargedConst {
+    constexpr float PROPAGATE_RADIUS = 130.0f;  // 传导判定半径（像素），另加目标自身半径
+}
+
 inline constexpr int REACTION_TYPE_COUNT = 17;  // None..CrystallizeCryo
 
 // 反应掩码位宽：ReactionType 的枚举值就是渲染命令里的位下标，超出即被静默丢弃

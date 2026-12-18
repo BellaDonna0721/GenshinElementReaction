@@ -15,7 +15,7 @@
 //      · 后续可扩展：统计、成就、音效、杰片提示等
 //
 //  写入方：ElementReactionSystem
-//  消费方：OutputSystem（events / swirl_fx 帧末清空）；DamageSystem（post_damage_shreds 伤害后清空）
+//  消费方：OutputSystem（events / swirl_fx / ec_fx 帧末清空）；DamageSystem（post_damage_shreds 伤害后清空）
 // =====================================================================
 struct ReactionEventQueue {
     // 子结构：单条反应事件（内聚在本队列中，非独立组件）
@@ -47,7 +47,17 @@ struct ReactionEventQueue {
         float        spread_radius = 0.0f;                 // fx 用
     };
 
+    // 子结构：感电传导爆点（同一条记录承载两个阶段的职责）：
+    //   · 结算阶段：感电 DoT 每成功一跳写入，主循环结束后由 settle_electrocharged_bursts
+    //     统一结算半径内的其他水附着敌人（只伤害不附着，故不需携带元素量）。
+    //   · 渲染阶段：OutputSystem 读 center / radius 转成像素范围环特效，帧末清空。
+    struct ElectroChargedBurst {
+        Entity center = INVALID_ENTITY;  // 传导中心（刚结算完 DoT 的敌人）
+        float  radius = 0.0f;            // 判定半径（像素），判定时另加目标自身半径
+    };
+
     std::vector<ReactionEvent> events;
     std::vector<PendingShred>  post_damage_shreds;
     std::vector<SwirlBurstFx>  swirl_fx;
+    std::vector<ElectroChargedBurst> ec_fx;
 };

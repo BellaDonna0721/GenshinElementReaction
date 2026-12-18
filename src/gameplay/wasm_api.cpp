@@ -90,7 +90,7 @@ void wasm_init() {
     g_world = new World();
 
     // 系统执行流水线：
-    //   1. AttackCooldown — 统一递减所有 AttackCooldown 组件（玩家射击/敌人攻击…）
+    //   1. AttackCooldown — 统一递减所有 AttackCooldown 组件（敌人近战接触攻击；玩家射击冷却走 RangedAttack，由 InputSystem 自行递减）
     //   2. Input      — 读输入、写速度/朝向、生成子弹
     //   3. Lifetime   — 子弹寿命扣减、回收
     //   4. EnemyAI    — 敌人状态机：算速度（巡逻/警戒/战斗/逃跑），先算速度再移动

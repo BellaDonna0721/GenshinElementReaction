@@ -107,10 +107,21 @@ private:
     // 阶段 1：每个附着槽独立自然衰减 + 冻元素动态衰减
     void decay_slots(ElementStatus& elem, float dt) const;
 
-    // 阶段 2：感电 1s DoT 节拍（水-0.4、雷-0.4，写反应事件 + 剧变伤害）
+    // 函数功能：推进感电 1s DoT 节拍（水-0.4、雷-0.4），每成功一跳把传导爆点入队。
+    // 参数：world — ECS 世界
+    // 参数：elem — 目标的元素光环组件
+    // 参数：dt — 本帧时间步长
+    // 参数：dq — 伤害队列，可为空
+    // 参数：rq — 反应事件队列，可为空
+    // 参数：ricd — 目标的剧变反应 ICD 组件，可为空
+    // 参数：target — 目标实体
+    // 参数：em — 触发方元素精通
+    // 参数：ec_bursts — 本帧传导爆点收集列表，可为空
+    // 返回值：无
     void tick_electrocharged_dot(World& world, ElementStatus& elem, float dt, DamageQueue* dq,
                                  ReactionEventQueue* rq, TransformativeReactionICDStatus* ricd,
-                                 Entity target, float em) const;
+                                 Entity target, float em,
+                                 std::vector<ReactionEventQueue::ElectroChargedBurst>* ec_bursts) const;
 
     // 构建目标元素槽优先级队列：雷优先、其他按序；n 个槽指针写入 ordered_out
     int build_priority_slots(ElementStatus& elem, ElementStatus::AttachedSlot** ordered_out) const;
@@ -145,10 +156,12 @@ private:
     // 函数功能：把本帧所有扩散源结算为范围伤害、元素传播与伤害后减抗。
     // 参数：world — ECS 世界
     // 参数：bursts — 本帧收集的扩散源
+    // 参数：enemies — 本帧敌人快照（与感电传导共用，避免重复 query）
     // 参数：dq/rq — 伤害与反应事件队列
     // 参数：em — 触发方元素精通
     // 返回值：无
     void settle_swirl_bursts(World& world, const std::vector<ReactionEventQueue::SwirlBurstFx>& bursts,
+                             const std::vector<Entity>& enemies,
                              DamageQueue* dq, ReactionEventQueue* rq, float em) const;
 
     // 函数功能：按盈额/亏额公式登记一次扩散传播源。
@@ -160,6 +173,26 @@ private:
     // 返回值：无
     void queue_swirl_burst(std::vector<ReactionEventQueue::SwirlBurstFx>* bursts, Entity center,
                            ReactionType rt, float aura_before, float anemo_before) const;
+
+    // 函数功能：把本帧所有感电传导源结算为对半径内其他水附着敌人的一次剧变伤害（不附着、不扣量）。
+    // 参数：world — ECS 世界
+    // 参数：bursts — 本帧收集的感电传导源
+    // 参数：enemies — 本帧敌人快照（与扩散结算共用，避免重复 query）
+    // 参数：dq — 伤害队列，可为空
+    // 参数：rq — 反应事件队列，可为空
+    // 参数：em — 触发方元素精通
+    // 返回值：无
+    void settle_electrocharged_bursts(
+        World& world, const std::vector<ReactionEventQueue::ElectroChargedBurst>& bursts,
+        const std::vector<Entity>& enemies, DamageQueue* dq, ReactionEventQueue* rq,
+        float em) const;
+
+    // 函数功能：登记一个感电传导爆点（DoT 每成功一跳调用一次）。
+    // 参数：bursts — 本帧传导源列表，可为空
+    // 参数：center — 传导中心实体
+    // 返回值：无
+    void queue_electrocharged_burst(
+        std::vector<ReactionEventQueue::ElectroChargedBurst>* bursts, Entity center) const;
 
     // 冻结目标上的反应结算（藏元素优先，冻元素表现为冰）
     void resolve_frozen_target(HitContext& ctx, ElementType trigger,

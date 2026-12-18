@@ -313,9 +313,33 @@ void OutputSystem::update(World& world, float dt) {
         }
     }
 
+    // 感电传导范围环：ElementReactionSystem 写入传导爆点，这里转成客户端像素环特效。
+    // 传导无范围伤害半径（scale 恒 0），只画 dir_x 传入的传导半径圈，元素固定为雷。
+    if (reaction_queue && fx_queue) {
+        for (const auto& efx : reaction_queue->ec_fx) {
+            Transform* ct = world.get_component<Transform>(efx.center);
+            if (!ct) continue;
+
+            HitFxQueue::HitFx fx;
+            fx.x = ct->x;
+            fx.y = ct->y;
+            ElementColor ec = get_element_color(ElementType::Electro);
+            fx.r = ec.r;
+            fx.g = ec.g;
+            fx.b = ec.b;
+            fx.hit_type = 2;  // 复用扩散范围环
+            fx.scale = 0.0f;
+            fx.dir_x = efx.radius / 20.0f;
+            fx.dir_y = 0.0f;
+            fx.element = static_cast<uint8_t>(ElementType::Electro);
+            fx_queue->items.push_back(fx);
+        }
+    }
+
     // 反应事件在本系统消费完毕后清空，供下帧 ElementReactionSystem 重写
     if (reaction_queue) {
         reaction_queue->events.clear();
         reaction_queue->swirl_fx.clear();
+        reaction_queue->ec_fx.clear();
     }
 }
