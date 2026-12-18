@@ -140,11 +140,11 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     tform.y = y;
     world.add_component<Transform>(e, tform);
 
-    // 2. 速度（speed 真源在 EnemyPreset.move_speed）
+    // 2. 速度（speed 真源在 EnemyPreset::ai.move_speed）
     Velocity vel;
     vel.vx    = 0.0f;
     vel.vy    = 0.0f;
-    vel.speed = preset.move_speed;
+    vel.speed = preset.ai.move_speed;
     world.add_component<Velocity>(e, vel);
 
     // 3. 元素状态（从 preset.element + preset.strength 统一查表：×0.8 八折、duration、decay_rate 全是原神模型）
@@ -171,9 +171,9 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     // 4. 渲染信息（颜色+半径来自 preset）
     RenderInfo ri;
     ri.radius      = preset.radius;
-    ri.color_r     = preset.color_r;
-    ri.color_g     = preset.color_g;
-    ri.color_b     = preset.color_b;
+    ri.color_r     = preset.color.r;
+    ri.color_g     = preset.color.g;
+    ri.color_b     = preset.color.b;
     ri.color_a     = 255;
     world.add_component<RenderInfo>(e, ri);
 
@@ -194,22 +194,22 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     hp.current_hp = preset.max_hp;
     world.add_component<Health>(e, hp);
 
-    // 8. AI 公共数据（参数来自预设，attack_cooldown 已抽成独立 AttackCooldown 组件）
+    // 8. AI 公共数据（参数来自预设的 ai / combat 域，攻击冷却已抽成独立 AttackCooldown 组件）
     EnemyAI ai;
-    ai.ai_type       = preset.ai_type;
+    ai.ai_type       = preset.ai.ai_type;
     ai.preset_id     = preset.preset_id;                      // 预设编号，供血条显示类型名
     ai.element_type  = static_cast<uint8_t>(preset.element);  // 敌人本体元素类型，用于血条显示与贴图选择
-    ai.alert_radius   = preset.alert_radius;
-    ai.attack_radius  = preset.attack_radius;
-    ai.attack_power   = preset.attack_power;
-    ai.score_value    = preset.score_value;
-    ai.home_x         = x;
-    ai.home_y         = y;
+    ai.alert_radius  = preset.ai.alert_radius;
+    ai.attack_radius = preset.combat.attack_radius;
+    ai.attack_power  = preset.combat.attack_power;
+    ai.score_value   = preset.combat.score;
+    ai.home_x        = x;
+    ai.home_y        = y;
     world.add_component<EnemyAI>(e, ai);
 
-    // 8b. 攻击冷却组件（配置真源在 EnemyPreset::attack_cooldown）
+    // 8b. 攻击冷却组件（配置真源在 EnemyPreset::combat.cooldown）
     AttackCooldown atk_cd;
-    atk_cd.duration  = preset.attack_cooldown;  // 配置真源仍在 EnemyPreset
+    atk_cd.duration  = preset.combat.cooldown;
     atk_cd.remaining = 0.0f;  // 初始就绪，进 CollisionSystem 第一帧即可攻击
     world.add_component<AttackCooldown>(e, atk_cd);
 
@@ -217,28 +217,28 @@ Entity spawn_enemy(World& world, float x, float y, const EnemyPreset& preset) {
     PatrolAI pc;
     pc.target_x        = x;
     pc.target_y        = y;
-    pc.patrol_interval = preset.patrol_interval;
-    pc.patrol_radius   = preset.patrol_radius;
-    pc.leash_radius    = preset.leash_radius;
+    pc.patrol_interval = preset.ai.patrol.interval;
+    pc.patrol_radius   = preset.ai.patrol.radius;
+    pc.leash_radius    = preset.ai.patrol.leash;
     world.add_component<PatrolAI>(e, pc);
 
     // 10. 状态机附加组件（仅 ai_type==StateMachine 时挂载，Boss 用）
-    if (preset.ai_type == AIType::StateMachine) {
+    if (preset.ai.ai_type == AIType::StateMachine) {
         StateMachineAI sm;
-        sm.flee_hp_ratio = preset.flee_hp_ratio;
+        sm.flee_hp_ratio = preset.ai.flee_hp_ratio;
         world.add_component<StateMachineAI>(e, sm);
 
         PathFollowAI pf;  // A* 寻路追击执行器
         world.add_component<PathFollowAI>(e, pf);
     }
 
-    // 10b. 远程射击组件（仅 can_ranged_attack 时挂载，当前 Boss 用）；子弹元素取预设自身元素
-    if (preset.can_ranged_attack) {
+    // 10b. 远程射击组件（仅 ranged.enabled 时挂载，当前 Boss 用）；子弹元素取预设自身元素
+    if (preset.ai.ranged.enabled) {
         RangedAttack ra;
-        ra.cooldown  = preset.ranged_cooldown;
-        ra.damage    = preset.ranged_damage;
-        ra.speed     = preset.ranged_speed;
-        ra.range     = preset.ranged_range;
+        ra.cooldown  = preset.ai.ranged.cooldown;
+        ra.damage    = preset.ai.ranged.damage;
+        ra.speed     = preset.ai.ranged.speed;
+        ra.range     = preset.ai.ranged.range;
         ra.element   = preset.element;
         ra.remaining = 0.0f;  // 初始就绪
         world.add_component<RangedAttack>(e, ra);

@@ -32,7 +32,7 @@ constexpr float PATH_TURN_RATE   = 8.0f;   // 转向平滑速率（/秒，指数
 constexpr float PATH_PUSH_BASE   = 1.2f;   // 正常贴墙时推开方向揉进转向的权重（轻量滑动）
 
 // 巡逻撞墙避让：沿推开方向反向走多远再重新随机选点
-constexpr float PATROL_WALL_AVOID_DIST = 120.0f;
+constexpr float PATROL_WALL_AVOID_DIST = 180.0f;
 
 // 巡逻选点：候选点被 leash 拒绝时的最大重试次数（受控重试，避免重算风暴）
 constexpr int PATROL_PICK_TRIES = 8;
@@ -374,8 +374,8 @@ void EnemyAISystem::decide_state_transition(StateMachineAI* sm, const EnemyAI* a
         }
 
         case AIState::Chase: {
-            // 逃出警戒区 1.5 倍 → 放弃追击回巡逻
-            if (dist > ai->alert_radius * 1.5f) {
+            // 逃出警戒区 1.25 倍 → 放弃追击回巡逻
+            if (dist > ai->alert_radius * 1.25f) {
                 sm->state = AIState::Patrol;
                 pf->path.clear();
                 pf->path_index = 0;
