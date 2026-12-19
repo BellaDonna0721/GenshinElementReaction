@@ -9,6 +9,7 @@
 #include "../systems/PickupSystem.h"
 #include "../systems/ElementReactionSystem.h"
 #include "../systems/DamageSystem.h"
+#include "../systems/HitResolveSystem.h"
 #include "../systems/LevelSystem.h"
 #include "../systems/OutputSystem.h"
 #include "../gameplay/SpawnPreset.h"
@@ -72,8 +73,9 @@ void wasm_init() {
     //   7. Pickup     — 玩家拾取道具（结晶晶片等）
     //   8. ElementReaction — 元素反应、衰减、增幅伤害
     //   9. Damage     — 消费伤害队列、扣血、死亡、加分
-    //  10. Level      — 波次刷怪、通关判定、增益
-    //  11. Output     — 打包渲染数据
+    //  10. HitResolve — 命中事实 → 命中/范围环特效、子弹归池、清空命中事件队列
+    //  11. Level      — 波次刷怪、通关判定、增益（在命中收尾之后，只做流程推进）
+    //  12. Output     — 打包渲染数据（只读组件）
     g_world->add_system(std::make_unique<AttackCooldownSystem>());
     g_world->add_system(std::make_unique<InputSystem>());
     g_world->add_system(std::make_unique<LifetimeSystem>());
@@ -83,9 +85,10 @@ void wasm_init() {
     g_world->add_system(std::make_unique<PickupSystem>());
     g_world->add_system(std::make_unique<ElementReactionSystem>());
     g_world->add_system(std::make_unique<DamageSystem>());
-    auto* level_sys = new LevelSystem();
-    g_level_system = level_sys;
-    g_world->add_system(std::unique_ptr<System>(level_sys));
+    g_world->add_system(std::make_unique<HitResolveSystem>());
+    auto level_sys = std::make_unique<LevelSystem>();
+    g_level_system = level_sys.get();  // 非拥有观察指针：生命周期由 World 持有的 unique_ptr 决定
+    g_world->add_system(std::move(level_sys));
     g_world->add_system(std::make_unique<OutputSystem>());
 
     // 对象池：预创建 40 个子弹实体
@@ -279,7 +282,8 @@ void wasm_clear_enemies() {
 // 返回值：存活敌人数量
 EMSCRIPTEN_KEEPALIVE
 int wasm_get_alive_enemy_count() {
-    return g_enemy_manager.alive_count();
+    if (!g_world) return 0;
+    return g_enemy_manager.alive_count(*g_world);
 }
 
 // 游戏状态 / 关卡 / 增益查询与操作
@@ -494,8 +498,6 @@ float* wasm_get_costmap_data() {
 // 返回值：无
 EMSCRIPTEN_KEEPALIVE
 void wasm_reset() {
-    // 先在世界销毁前清空敌人登记，避免重开后残留的实体 ID 误命中新实体
-    if (g_world) g_enemy_manager.clear_all(*g_world);
     delete g_world;
     g_world = nullptr;
     g_level_system = nullptr;

@@ -24,6 +24,7 @@ set(SYSTEM_SOURCES
     src/systems/CollisionSystem.cpp
     src/systems/ElementReactionSystem.cpp
     src/systems/DamageSystem.cpp
+    src/systems/HitResolveSystem.cpp
     src/systems/EnemyAISystem.cpp
     src/systems/LevelSystem.cpp
     src/systems/OutputSystem.cpp

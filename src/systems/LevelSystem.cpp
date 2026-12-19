@@ -11,6 +11,7 @@
 #include "../utils/ElementColor.h"
 #include "../gameplay/SpawnPreset.h"
 #include "../gameplay/EnemyManager.h"
+#include "../gameplay/BulletPool.h"
 #include "../gameplay/LevelLoader.h"
 #include "../gameplay/BuffRegistry.h"
 #include "../utils/PathFinder.h"
@@ -109,6 +110,14 @@ void LevelSystem::apply_level_config(World& world, const LevelConfig& cfg, bool 
         if (id && id->identity_type == Identity::Pickup) pickups.push_back(e);
     }
     for (auto p : pickups) world.destroy_entity(p);
+
+    // 清空上一关残留子弹：池化实体必须走 release_bullet_entity 归还，
+    std::vector<Entity> bullets;
+    for (auto e : world.query<IdentityTag>()) {
+        auto* id = world.get_component<IdentityTag>(e);
+        if (id && id->identity_type == Identity::Bullet) bullets.push_back(e);
+    }
+    for (auto b : bullets) release_bullet_entity(world, b);
 
     for (const auto& wd : cfg.walls) {
         spawn_wall(world, wd.x, wd.y, wd.w, wd.h);
@@ -255,7 +264,7 @@ void LevelSystem::update(World& world, float dt) {
     if (!gs->all_waves_done) {
         if (gs->wave_spawned) {
             // 等本波敌人全灭，再开始下一波 delay
-            if (g_enemy_manager.alive_count() == 0) {
+            if (g_enemy_manager.alive_count(world) == 0) {
                 if (gs->wave_index < static_cast<int>(cfg.waves.size())) {
                     gs->wave_timer = cfg.waves[gs->wave_index].delay;
                     gs->wave_spawned = false;
@@ -274,7 +283,7 @@ void LevelSystem::update(World& world, float dt) {
     }
 
     // 通关判定：所有波次完成且场上无敌人。
-    if (gs->all_waves_done && g_enemy_manager.alive_count() == 0) {
+    if (gs->all_waves_done && g_enemy_manager.alive_count(world) == 0) {
         complete_level(world);
     }
 }

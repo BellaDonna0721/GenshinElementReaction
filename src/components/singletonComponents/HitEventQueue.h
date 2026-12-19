@@ -6,7 +6,7 @@
 // HitEventQueue —— 碰撞事件队列（单例，挂 Entity 0）：CollisionSystem 是唯一几何检测方，
 // 检测到碰撞只 push 事件，其他系统一律消费本队列，禁止重做几何判定。
 // 消费顺序：PickupSystem(PlayerTouchPickup) → ElementReactionSystem(BulletHitEnemy)
-// → DamageSystem(EnemyTouchPlayer / BulletHitPlayer) → OutputSystem(特效/归池，帧末 clear)。
+// → DamageSystem(EnemyTouchPlayer / BulletHitPlayer) → HitResolveSystem(特效/归池，并无条件 clear)。
 
 struct HitEventQueue {
     enum class Type : uint8_t {

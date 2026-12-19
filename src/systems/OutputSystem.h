@@ -54,10 +54,9 @@ struct WallRenderInfo {
 extern std::vector<WallRenderInfo> g_walls;
 
 // 命中特效通道（28 字节）：x/y/scale/dir_x/dir_y 为 f32，r/g/b/hit_type/element 各一字节（hit_type 0=实体 1=墙）；
-// 由 OutputSystem 写 HitFxQueue，wasm_api 直接读取，结构体见 HitFxQueue.h。
 
-// OutputSystem：流水线最后一步，把本帧实体打包成渲染/血条/墙体通道，
-// 并消费 HitEventQueue 生成特效、归池子弹。
+// OutputSystem：流水线最后一步，把本帧实体打包成渲染/血条/墙体通道。
+// 只读组件、只写本文件的全局通道，不修改实体与任何事件队列。
 class OutputSystem : public System {
 public:
     // 构建本帧全部渲染数据。

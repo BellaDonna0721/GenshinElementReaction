@@ -11,12 +11,8 @@
 #include "../components/Velocity.h"
 #include "../components/PlayerStats.h"
 #include "../components/singletonComponents/GameState.h"
-#include "../components/singletonComponents/HitEventQueue.h"
-#include "../components/singletonComponents/HitFxQueue.h"
 #include "../components/singletonComponents/ReactionEventQueue.h"
-#include "../utils/ElementColor.h"
 #include "../utils/ElementReactionRules.h"
-#include "../gameplay/BulletPool.h"
 #include <cmath>
 
 std::vector<RenderCommand>   g_render_commands;
@@ -60,7 +56,7 @@ namespace OutputPacking {
     }
 }  // namespace OutputPacking
 
-// 函数功能：构建本帧渲染/血条/墙体数据，并消费 HitEventQueue 生成命中特效、归池子弹。
+// 函数功能：构建本帧渲染/血条/墙体通道（只读组件，不修改任何实体、子弹池或事件队列）。
 // 参数：world — ECS 世界
 // 参数：dt — 未使用
 // 返回值：无
@@ -69,10 +65,6 @@ void OutputSystem::update(World& world, float dt) {
     g_render_commands.clear();
     g_health_bars.clear();
     g_walls.clear();
-
-    // 帧首清空上一帧命中特效（由本系统写入，wasm_api 直接读取组件 vector）
-    HitFxQueue* fx_queue = world.get_component<HitFxQueue>(0);
-    if (fx_queue) fx_queue->items.clear();
 
     // 本帧元素反应事件（ElementReactionSystem 写入，本系统折叠成飘字位掩码后清空）
     ReactionEventQueue* reaction_queue = world.get_component<ReactionEventQueue>(0);
@@ -238,108 +230,7 @@ void OutputSystem::update(World& world, float dt) {
         g_render_commands.push_back(cmd);
     }
 
-    // 消费 HitEventQueue：作为最后消费者，先读 payload 生成特效，再归池子弹
-    // （归池会移除组件，必须在读取之后），最后清空队列供下帧 CollisionSystem 重写。
-    HitEventQueue* hit_queue = world.get_component<HitEventQueue>(0);
-    if (hit_queue && fx_queue) {
-        for (const auto& ev : hit_queue->events) {
-            // 仅子弹事件生成特效 + 归池；接触类事件（敌人/道具）无子弹，跳过
-            if (ev.type != HitEventQueue::Type::BulletHitEnemy &&
-                ev.type != HitEventQueue::Type::BulletHitWall &&
-                ev.type != HitEventQueue::Type::BulletHitPlayer) continue;
-
-            ElementPayload* payload = world.get_component<ElementPayload>(ev.aggressor);
-            if (!payload) continue;  // 无 payload 的子弹不生成特效
-
-            HitFxQueue::HitFx fx;
-            fx.x = ev.x;
-            fx.y = ev.y;
-            ElementColor ec = get_element_color(payload->element);
-            fx.r = ec.r;
-            fx.g = ec.g;
-            fx.b = ec.b;
-            if (ev.type == HitEventQueue::Type::BulletHitWall) {
-                fx.hit_type = 1;  // 撞墙火花
-                fx.scale = 1.0f;
-            } else {
-                fx.hit_type = 0;  // 命中实体（敌人 / 玩家）
-                // 尺寸系数：按承受方渲染半径自适应（20px 为基准 1.0）
-                RenderInfo* eri = world.get_component<RenderInfo>(ev.victim);
-                fx.scale = eri ? (eri->radius / 20.0f) : 1.0f;
-            }
-
-            // 子弹元素类型：供客户端选择命中特效色调
-            fx.element = static_cast<uint8_t>(payload->element);
-
-            // 子弹飞行方向（单位向量）：供客户端把朝向性特效旋转到打击方向
-            fx.dir_x = 0.0f;
-            fx.dir_y = 0.0f;
-            Velocity* bvel = world.get_component<Velocity>(ev.aggressor);
-            if (bvel) {
-                float dlen = std::sqrt(bvel->vx * bvel->vx + bvel->vy * bvel->vy);
-                if (dlen > 1e-6f) {
-                    fx.dir_x = bvel->vx / dlen;
-                    fx.dir_y = bvel->vy / dlen;
-                }
-            }
-            fx_queue->items.push_back(fx);
-
-            // 归池命中的子弹（命中敌人 / 玩家 / 撞墙都归池）
-            release_bullet_entity(world, ev.aggressor);
-        }
-        hit_queue->events.clear();  // 消费完清空，供下帧 CollisionSystem 重写
-    }
-
-    // 扩散范围环：ElementReactionSystem 写入爆点，这里转成客户端像素环特效事件。
-    // scale 传伤害半径（/20），dir_x 传传播半径（/20）；水扩散伤害半径为 0，只画传播圈。
-    if (reaction_queue && fx_queue) {
-        for (const auto& sfx : reaction_queue->swirl_fx) {
-            Transform* ct = world.get_component<Transform>(sfx.center);
-            if (!ct) continue;
-
-            HitFxQueue::HitFx fx;
-            fx.x = ct->x;
-            fx.y = ct->y;
-            ElementColor ec = get_element_color(sfx.element);
-            fx.r = ec.r;
-            fx.g = ec.g;
-            fx.b = ec.b;
-            fx.hit_type = 2;  // 扩散范围环
-            fx.scale = sfx.damage_radius / 20.0f;
-            fx.dir_x = sfx.spread_radius / 20.0f;
-            fx.dir_y = 0.0f;
-            fx.element = static_cast<uint8_t>(sfx.element);
-            fx_queue->items.push_back(fx);
-        }
-    }
-
-    // 感电传导范围环：ElementReactionSystem 写入传导爆点，这里转成客户端像素环特效。
-    // 传导无范围伤害半径（scale 恒 0），只画 dir_x 传入的传导半径圈，元素固定为雷。
-    if (reaction_queue && fx_queue) {
-        for (const auto& efx : reaction_queue->ec_fx) {
-            Transform* ct = world.get_component<Transform>(efx.center);
-            if (!ct) continue;
-
-            HitFxQueue::HitFx fx;
-            fx.x = ct->x;
-            fx.y = ct->y;
-            ElementColor ec = get_element_color(ElementType::Electro);
-            fx.r = ec.r;
-            fx.g = ec.g;
-            fx.b = ec.b;
-            fx.hit_type = 2;  // 复用扩散范围环
-            fx.scale = 0.0f;
-            fx.dir_x = efx.radius / 20.0f;
-            fx.dir_y = 0.0f;
-            fx.element = static_cast<uint8_t>(ElementType::Electro);
-            fx_queue->items.push_back(fx);
-        }
-    }
-
-    // 反应事件在本系统消费完毕后清空，供下帧 ElementReactionSystem 重写
-    if (reaction_queue) {
-        reaction_queue->events.clear();
-        reaction_queue->swirl_fx.clear();
-        reaction_queue->ec_fx.clear();
-    }
+    // 反应事件在本系统折叠成位掩码后清空，供下帧 ElementReactionSystem 重写；
+    // 命中特效、范围环特效、子弹归池与 HitEventQueue 收尾统一由 HitResolveSystem 负责。
+    if (reaction_queue) reaction_queue->events.clear();
 }

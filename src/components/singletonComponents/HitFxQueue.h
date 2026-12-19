@@ -2,8 +2,8 @@
 #include <cstdint>
 #include <vector>
 
-// HitFxQueue —— 命中特效队列（单例，挂 Entity 0）：OutputSystem 帧首清空并写入命中/撞墙特效，
-// wasm_api 在系统管线结束后读取 items 供 TS 渲染（28 字节 stride）。
+// HitFxQueue —— 命中特效队列（单例，挂 Entity 0）：HitResolveSystem 帧首清空并写入
+// 命中/撞墙/范围环特效，wasm_api 在系统管线结束后读取 items 供 TS 渲染（28 字节 stride）。
 
 // 单例组件：本帧产生的所有命中特效
 struct HitFxQueue {
