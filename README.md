@@ -4,8 +4,8 @@
 
 ## 功能概览
 
-- **元素反应**：蒸发 / 融化 / 超载 / 感电 / 冻结 / 超导 / 扩散 / 结晶，含元素量衰减、附着 ICD、水雷共存、冻结藏元素与多反应同帧显示。
-- **训练模式**：固定木桩 + 反应记录面板，适合练习元素附着与反应顺序。
+- **元素反应**：蒸发 / 融化 / 超载 / 感电/ 冻结 / 超导 / 扩散 / 结晶，含元素量衰减、附着 ICD、水雷共存、冻结藏元素与多反应同帧显示。
+- **训练模式**：场景由 `web/levels/training.json` 构建 + 反应记录面板，适合练习元素附着与反应顺序。
 - **关卡模式**：波次刷怪、Boss AI（A* 寻路 / 三态状态机 / 远程射击）、击杀计分、通关选增益、死亡或全关完成结算。
 - **关卡编辑器**：`web/editor.html` 可视化编辑墙体、出生点、敌人波次，导入导出 `levels.json`，并实时预览寻路膨胀格。
 
@@ -16,7 +16,7 @@
 | 游戏逻辑 | C++20 + Emscripten → WebAssembly | ECS 世界、组件池、系统流水线、元素反应、碰撞、AI、关卡、渲染数据打包 |
 | 交互/渲染 | TypeScript + HTML5 Canvas 2D | 键鼠输入、实体与元素光环绘制、飘字/特效、菜单/HUD/增益界面 |
 | 构建 | CMake + emcmake / esbuild | 清理并重编 WASM，打包 `main.ts` 与 `editor.ts` |
-| 关卡数据 | JSON + 可视化编辑器 | 归一化坐标，运行时通过 `wasm_load_levels` 传入 C++ |
+| 关卡数据 | JSON + 可视化编辑器 | 归一化坐标；战役走 `wasm_load_levels`（`levels.json`），训练场走 `wasm_load_training`（`training.json`） |
 
 ## 前置条件
 
@@ -99,18 +99,26 @@
 
 ### 水雷共存与感电
 
-Hydro + Electro 进入双槽共存：
+水 + 雷 进入双槽共存：  
 - 每 1 秒结算一次感电 DoT，双方各扣 0.4 gauge，并产生一段剧变伤害；
 - 第三元素命中时按 **雷优先 → 水其次** 的顺序链式消耗；
 - 任一槽清空后退出共存并重置 DoT 计时。
 
+**感电传导**：DoT 每成功结算一跳（未被剧变 ICD 拦截），就以该目标为中心，向 130 px 内**其他带水附着**的敌人各结算一次感电剧变伤害：
+
+- 只伤害不附着、不扣元素量，因此新目标元素状态零变化，**链长恒为 1 跳**，不递归传导；
+- 不检查雷附着，只以水附着为前提；冻结目标不参与传导；
+- 同一目标受传导伤害同样受其自身 0.5 s 剧变 ICD 限流；
+- 形成感电的首跳不传导，从第二次结算开始；
+- 客户端以雷元素色范围环绘制传导半径，与扩散范围环共用同一特效通道。
+
 **后手元素残留规则**：
-- 后手元素参与反应后不残留（`remaining` 扣完即丢弃）。
+- 后手元素参与反应后不残留。
 - **扩散**：风与目标按 2:1 消耗，因此一次风命中能扩散的元素总量取决于**风的剩余量**——1U 风只能消耗 0.5U 目标元素，通常只够扩散第一个元素；只有剩余风量仍能消耗第二个元素时才会出现「双扩散」。Anemo 本身不可附着，最终不残留。
 
 ### 冻结
 
-Cryo + Hydro 按 1:1 消耗并生成冻元素：
+冰 + 水 按 1:1 消耗并生成冻元素：
 
 - 冻元素量 = 2 × 消耗量；未消耗完的水/冰作为**藏元素**保留；
 - 冻结中衰减速率从 0.4/s 起步，每秒 +0.1/s；解除后每秒 -0.2/s 回归 0.4/s；
@@ -124,7 +132,7 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 | 岩 | 不与冻元素反应；仅当存在藏元素时按 2:1 结晶并产出藏元素晶片 |
 
 ### 附着 ICD
-每个目标实体独立维护 **6 种可附着元素 × 2 档位 = 12 组** 有效冷却计数器（计数数组按枚举下标开 7×2=14 槽，`None` 行仅占位、不参与判定）：
+每个目标实体独立维护 **6 种可附着元素 × 2 档位 = 12 组** 有效冷却计数器：
 
 - 分组 key = 触发元素 × 攻击档位，2 档独立计时；
 - 周期 2.5 s；首次命中启动计时；
@@ -137,25 +145,25 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 
 | 反应名（ID=位索引） | 元素组合（后手 → 先手） | 消耗比 | 备注 |
 |--------------|--------------------------|--------|------|
-| 蒸发 Vaporize（1） | Hydro → Pyro | 1 : 2.0 | 水克火，目标火元素被双倍消耗 |
-| 蒸发 ReverseVaporize（2） | Pyro → Hydro | 1 : 0.5 | 火被水克，半效率消耗水 |
-| 融化 Melt（3） | Pyro → Cryo | 1 : 2.0 | 火克冰 |
-| 融化 ReverseMelt（4） | Cryo → Pyro | 1 : 0.5 | 冰被火克 |
-| 超载 Overload（5） | Pyro ↔ Electro | 1 : 1.0 | 双向对等 |
-| 感电 ElectroCharged（6） | Electro ↔ Hydro | 共存 | 双元素共存，每 1s 各扣 0.4 DoT |
-| 冻结 Frozen（7） | Cryo ↔ Hydro | 1 : 1.0 | 双向对等 |
-| 超导 Superconduct（8） | Cryo ↔ Electro | 1 : 1.0 | 双向对等 |
-| 火扩散 SwirlPyro（9） | Anemo → Pyro | 1 : 0.5 | 风:目标=2:1，风量不足时只扩散一个元素 |
-| 水扩散 SwirlHydro（10） | Anemo → Hydro | 1 : 0.5 | 同上 |
-| 雷扩散 SwirlElectro（11） | Anemo → Electro | 1 : 0.5 | 同上 |
-| 冰扩散 SwirlCryo（12） | Anemo → Cryo | 1 : 0.5 | 同上 |
-| 火结晶 CrystallizePyro（13） | Geo → Pyro | 1 : 0.5 | 单向（Geo 不可附着） |
-| 水结晶 CrystallizeHydro（14） | Geo → Hydro | 1 : 0.5 | 同上 |
-| 雷结晶 CrystallizeElectro（15） | Geo → Electro | 1 : 0.5 | 同上 |
-| 冰结晶 CrystallizeCryo（16） | Geo → Cryo | 1 : 0.5 | 同上 |
+| 蒸发 Vaporize（1） | 水 → 火 | 1 : 2.0 | 水克火，目标火元素被双倍消耗 |
+| 蒸发 ReverseVaporize（2） | 火 → 水 | 1 : 0.5 | 火被水克，半效率消耗水 |
+| 融化 Melt（3） | 火 → 冰 | 1 : 2.0 | 火克冰 |
+| 融化 ReverseMelt（4） | 冰 → 火 | 1 : 0.5 | 冰被火克 |
+| 超载 Overload（5） | 火 ↔ 雷 | 1 : 1.0 | 双向对等 |
+| 感电 ElectroCharged（6） | 雷 ↔ 水 | 共存 | 双元素共存，每 1s 各扣 0.4 DoT；每跳向 130px 内水附着敌人传导一次伤害 |
+| 冻结 Frozen（7） | 冰 ↔ 水 | 1 : 1.0 | 双向对等 |
+| 超导 Superconduct（8） | 冰 ↔ 雷 | 1 : 1.0 | 双向对等 |
+| 火扩散 SwirlPyro（9） | 风 → 火 | 1 : 0.5 | 风:目标=2:1，风量不足时只扩散一个元素 |
+| 水扩散 SwirlHydro（10） | 风 → 水 | 1 : 0.5 | 同上 |
+| 雷扩散 SwirlElectro（11） | 风 → 雷 | 1 : 0.5 | 同上 |
+| 冰扩散 SwirlCryo（12） | 风 → 冰 | 1 : 0.5 | 同上 |
+| 火结晶 CrystallizePyro（13） | 岩 → 火 | 1 : 0.5 | 单向 |
+| 水结晶 CrystallizeHydro（14） | 岩 → 水 | 1 : 0.5 | 同上 |
+| 雷结晶 CrystallizeElectro（15） | 岩 → 雷 | 1 : 0.5 | 同上 |
+| 冰结晶 CrystallizeCryo（16） | 岩 → 冰 | 1 : 0.5 | 同上 |
 
 > 扩散拆成 4 个类型，使风命中水雷共存目标时可同时显示「雷扩散 + 水扩散」。
-> 结晶同样拆成 4 个类型，便于按元素独立扩展（如各元素晶片厚度、护盾强度）。
+> 结晶同样拆成 4 个类型，便于按元素独立扩展。
 
 ### 剧变反应伤害
 
@@ -168,9 +176,9 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 | 反应 | base | 说明 |
 |------|------|------|
 | 超载 Overload | 8.0 | 基准锚点（约 0.8 发直伤） |
-| 感电 ElectroCharged | 5.5 | 每次结算（1s 一跳） |
+| 感电 ElectroCharged | 5.5 | 每次 DoT 结算与每次传导各算一段 |
 | 超导 Superconduct | 5.0 | 本项目无物理伤害、减物抗无法兑现，用伤害补偿 |
-| 扩散 Swirl | 3.0 | 本项目无 AoE/传播，相对上调 |
+| 扩散 Swirl | 3.0 | 按扩散范围伤害算（水扩散只传播、不造成伤害） |
 
 - 精通曲线是饱和曲线而非线性：EM=2 时 +4.3%，EM=52 时 +53.6%，避免堆精通后数值爆炸。
 - 系数比参考原神（超载 2.75 : 感电 2.0 : 超导 1.5 : 扩散 0.6）整体压缩，并对缺失机制做补偿。
@@ -182,6 +190,7 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 - **低频组（上限 1 次）**：超载、感电
 - **高频组（上限 2 次）**：超导、扩散
 - 被拦截时**反应照常发生**（照常扣附着量、照常写反应事件），只是不产生伤害与伤害飘字。
+- 感电传导的伤害也计入**承受方**自身的本表限流，因此同一目标 0.5 s 内最多受一次传导伤害。
 
 ### 多反应同时显示
 
@@ -197,8 +206,8 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 
 ## 关卡、增益与敌人
 
-- 关卡数据位于 `web/levels/levels.json`，可在编辑器中修改后导出覆盖；坐标均为 0~1 归一化值。
-- 通关后（`is_getbuff = true`）随机给出 3 个增益候选：
+- 战役关卡数据位于 `web/levels/levels.json`（5 关），训练场数据位于 `web/levels/training.json`，均可在编辑器中修改后导出覆盖；坐标均为 0~1 归一化值。
+- 通关后随机给出 3 个增益候选：
 
 | 增益 | 效果 |
 |------|------|
@@ -212,7 +221,7 @@ Cryo + Hydro 按 1:1 消耗并生成冻元素：
 | 元素精通 | 元素精通 +5 |
 
 ### 敌人预设（preset_id）
-- `0` 火史莱姆（Pyro/Weak）、`1` 水史莱姆（Hydro/Weak）、`2` 冰史莱姆（Cryo/Medium）、`3` 大型雷史莱姆（Boss，Electro/Medium，A* 追击 + 远程射击）、`4` 雷史莱姆（Electro/Weak）、`5` 风史莱姆（Anemo/Weak，无自附着元素）、`6` 岩史莱姆（Geo/Weak，无自附着元素）。
+- `0` 火史莱姆（Pyro/Weak）、`1` 水史莱姆（Hydro/Weak）、`2` 冰史莱姆（Cryo/Medium）、`3` 大型雷史莱姆（Boss，Electro/Medium，A* 追击 + 远程射击）、`4` 雷史莱姆（Electro/Weak）、`5` 风史莱姆（Anemo/Weak，无自附着元素）、`6` 岩史莱姆（Geo/Weak，无自附着元素）、`7` 测试木桩（训练场备用）。
 
 - 岩结晶会掉落护盾晶片，拾取后增加护盾层数；护盾优先抵挡伤害。
 
@@ -228,14 +237,14 @@ GenshinElementReaction/
 ├── src/                               # C++ 游戏逻辑
 │   ├── core/                          # ECS：Entity、组件注册/稀疏集、World 调度
 │   ├── components/                    # 纯数据组件（含 singletonComponents 全局单例）
-│   ├── systems/                       # 无状态系统：输入/移动/碰撞/反应/伤害/AI/关卡/输出…
+│   ├── systems/                       # 无状态系统：输入/移动/碰撞/反应/伤害/命中收尾/AI/关卡/输出…
 │   ├── gameplay/                      # 生成预设、子弹池、敌人管理、关卡加载、增益、WASM API
 │   ├── utils/                         # 元素类型/颜色、随机数、A*、世界常量
 │   └── importFiles/                   # nlohmann/json 与自定义哈希表
 └── web/                               # TypeScript 交互与渲染
     ├── index.html / main.ts / render.ts / types.ts
     ├── editor.html / editor.ts        # 可视化关卡编辑器
-    ├── levels/                        # 关卡 JSON
+    ├── levels/                        # 关卡 JSON（levels.json 战役 / training.json 训练场）
     └── assets/                        # 玩家行走图/备用立绘 + fx/（pixelfx 像素史莱姆与命中特效精灵图）
 ```
 
@@ -246,8 +255,11 @@ GenshinElementReaction/
 - 组件池为 Sparse Set；实体 ID 从空闲栈复用。
 - 子弹使用对象池（40 个），生成统一走 `spawn_bullet`，归还统一走 `release_bullet_entity`。
 - `RenderCommand` 固定 40 字节，与 TS 逐字节对齐；其他渲染数据走独立通道，字段变更需两端同步。
-- 世界坐标 `1000 × 700`，原点在左上角，Y 轴向下。
-- 系统顺序固定：AttackCooldown → Input → Lifetime → EnemyAI → Movement → Collision → Pickup → ElementReaction → Damage → Level → Output。
+- 命中事实由 `CollisionSystem` 写入 `HitEventQueue`，`HitResolveSystem` 统一翻译成 `HitFxQueue` 特效并回收命中子弹；`OutputSystem` 只读组件、只写渲染通道。
+- 玩家与敌人射击共用 `RangedAttack` 组件（冷却 / 伤害 / 弹速 / 射程 / 出生偏移 / 元素）：玩家冷却由 `InputSystem` 每帧递减并做开火判定，敌人仅追击态递减；`AttackCooldown` 只服务敌人接触攻击。
+- `EnemyManager` 不维护存活列表，清空与存活计数都直接查询 ECS 的 `IdentityTag`。
+- 世界坐标 `1600 × 900`，原点在左上角，Y 轴向下。
+- 系统顺序固定：AttackCooldown → Input → Lifetime → EnemyAI → Movement → Collision → Pickup → ElementReaction → Damage → HitResolve → Level → Output。
 - 元素色统一来自 `get_element_color()`；元素枚举与强度参数统一来自 `utils/ElementType.h`。
 
 ## TODO
@@ -258,7 +270,7 @@ GenshinElementReaction/
 - [✔] 波次关卡、增益选择、计分与胜负结算
 - [✔] 可视化关卡编辑器
 - [ ] 超载范围爆炸、超导减物抗等剧变反应的具体效果
-- [ ] 扩散 AoE、草原核、结晶护盾的实体化表现
+- [ ] 草原核、结晶护盾的实体化表现
 - [ ] 肉鸽关卡与更多敌人类型
 
 ## License
